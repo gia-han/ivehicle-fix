@@ -31,35 +31,88 @@ extension Color {
     init(hex: UInt32) { self.init(red: Double(hex >> 16 & 0xFF) / 255, green: Double(hex >> 8 & 0xFF) / 255, blue: Double(hex & 0xFF) / 255) }
 }
 
-struct IVSurface: ViewModifier {
-    func body(content: Content) -> some View { content.padding(IVSpacing.md).background(IVColor.surface, in: RoundedRectangle(cornerRadius: IVRadius.card, style: .continuous)).overlay { RoundedRectangle(cornerRadius: IVRadius.card, style: .continuous).stroke(IVColor.border) } }
+/// Neo-brutalist block: solid fill, thick ink outline and a hard offset shadow. `pressed` sinks it into its shadow.
+struct IVBrutal: ViewModifier {
+    var fill: Color; var radius: CGFloat; var shadow: CGFloat; var pressed: Bool
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        let depth = pressed ? 0 : shadow
+        content
+            .background(fill, in: shape)
+            .background(IVColor.surface, in: shape) // opaque base so a translucent fill doesn't show the shadow through
+            .overlay { shape.strokeBorder(IVColor.ink, lineWidth: 2) }
+            .background { shape.fill(IVColor.ink).offset(x: depth, y: depth) }
+            .offset(x: shadow - depth, y: shadow - depth)
+    }
 }
-extension View { func ivSurface() -> some View { modifier(IVSurface()) } }
+extension View {
+    func ivBrutal(_ fill: Color = IVColor.surface, radius: CGFloat = IVRadius.card, shadow: CGFloat = 4, pressed: Bool = false) -> some View { modifier(IVBrutal(fill: fill, radius: radius, shadow: shadow, pressed: pressed)) }
+    func ivSurface() -> some View { padding(IVSpacing.md).ivBrutal() }
+}
 
 /// The one main action on a screen.
 struct IVPrimaryButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label.font(.headline).frame(maxWidth: .infinity).padding(.vertical, 14)
-            .foregroundStyle(IVColor.onAccent)
-            .background(IVColor.accent.opacity(isEnabled ? (configuration.isPressed ? 0.8 : 1) : 0.4), in: RoundedRectangle(cornerRadius: IVRadius.control, style: .continuous))
+        configuration.label.font(.headline.weight(.heavy)).frame(maxWidth: .infinity).padding(.vertical, 14)
+            .foregroundStyle(IVColor.onAccent.opacity(isEnabled ? 1 : 0.5))
+            .ivBrutal(isEnabled ? IVColor.accent : IVColor.accent.opacity(0.35), radius: IVRadius.control, shadow: isEnabled ? 4 : 0, pressed: configuration.isPressed)
+            .animation(.snappy(duration: 0.12), value: configuration.isPressed)
     }
 }
 extension ButtonStyle where Self == IVPrimaryButtonStyle { static var ivPrimary: IVPrimaryButtonStyle { .init() } }
 
+/// Small outlined chip button (e.g. "Đổi xe", "Sửa đổi").
+struct IVChipButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.font(.subheadline.weight(.bold)).padding(.horizontal, 12).padding(.vertical, 7).foregroundStyle(IVColor.ink)
+            .ivBrutal(IVColor.surface, radius: 10, shadow: 3, pressed: configuration.isPressed)
+            .animation(.snappy(duration: 0.12), value: configuration.isPressed)
+    }
+}
+extension ButtonStyle where Self == IVChipButtonStyle { static var ivChip: IVChipButtonStyle { .init() } }
+
+/// Sinks a custom card into its shadow while pressed.
+struct IVPressableStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View { configuration.label.offset(x: configuration.isPressed ? 3 : 0, y: configuration.isPressed ? 3 : 0).animation(.snappy(duration: 0.12), value: configuration.isPressed) }
+}
+extension ButtonStyle where Self == IVPressableStyle { static var ivPressable: IVPressableStyle { .init() } }
+
+/// Circular progress coloured by urgency.
+struct IVRing: View {
+    let progress: Double; let color: Color
+    var body: some View {
+        ZStack {
+            Circle().stroke(IVColor.ink.opacity(0.12), lineWidth: 6)
+            Circle().trim(from: 0, to: progress).stroke(color, style: StrokeStyle(lineWidth: 6, lineCap: .round)).rotationEffect(.degrees(-90))
+        }.frame(width: 44, height: 44).accessibilityHidden(true)
+    }
+}
+
+/// Floating SOS button for root screens.
+struct SOSFloatingButton: View {
+    var action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "sos").font(.title3.weight(.black)).foregroundStyle(.white).symbolEffect(.bounce, options: .repeat(.periodic(delay: 3))) // bounce, not breathe: breathe fades the label and drops contrast
+                .frame(width: 64, height: 64).ivBrutal(IVColor.sos, radius: 32)
+        }.buttonStyle(.ivPressable).accessibilityLabel("Gọi cứu hộ").accessibilityHint("Mở quy trình yêu cầu cứu hộ")
+    }
+}
+
 struct IVSectionHeader: View {
     let title: String
-    var body: some View { Label { Text(title.uppercased()).font(.footnote.weight(.bold)).tracking(0.6) } icon: { RoundedRectangle(cornerRadius: 2).frame(width: 8, height: 8) }.foregroundStyle(IVColor.ink).accessibilityAddTraits(.isHeader) }
+    var body: some View { Label { Text(title.uppercased()).font(.footnote.weight(.heavy)).tracking(0.8) } icon: { RoundedRectangle(cornerRadius: 2).frame(width: 8, height: 8) }.foregroundStyle(IVColor.ink).accessibilityAddTraits(.isHeader) }
 }
 
 struct IVStatusBadge: View {
     let text: String; var color: Color = IVColor.primary
-    var body: some View { Text(text).font(.caption.weight(.semibold)).padding(.horizontal, 10).padding(.vertical, 6).foregroundStyle(color).background(color.opacity(0.13), in: Capsule()).accessibilityLabel("Trạng thái: \(text)") }
+    var body: some View { Text(text).font(.caption.weight(.bold)).padding(.horizontal, 10).padding(.vertical, 5).foregroundStyle(color).background(color.opacity(0.13), in: Capsule()).overlay { Capsule().strokeBorder(color, lineWidth: 1.5) }.accessibilityLabel("Trạng thái: \(text)") }
 }
 
 struct IVEmptyState: View { let icon: String; let title: String; let detail: String; var body: some View { ContentUnavailableView(title, systemImage: icon, description: Text(detail)) } }
 
 struct RescueButton: View {
     var action: () -> Void
-    var body: some View { Button(action: action) { Label("Cứu hộ ngay", systemImage: "cross.case.fill").font(.headline).frame(maxWidth: .infinity).padding(.vertical, 14) }.buttonStyle(.borderedProminent).tint(IVColor.sos).accessibilityHint("Mở quy trình yêu cầu cứu hộ") }
+    var body: some View { Button(action: action) { Label("Cứu hộ ngay", systemImage: "sos").font(.headline.weight(.heavy)).foregroundStyle(.white).frame(maxWidth: .infinity).padding(.vertical, 14).ivBrutal(IVColor.sos, radius: IVRadius.control) }.buttonStyle(.ivPressable).accessibilityHint("Mở quy trình yêu cầu cứu hộ") }
 }

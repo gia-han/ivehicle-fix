@@ -17,7 +17,7 @@ struct BookingFlowView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 if let booked {
-                    ContentUnavailableView("Đã gửi yêu cầu đặt lịch", systemImage: "checkmark.circle.fill", description: Text("Mã \(booked.code) · \(booked.startsAt.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened, locale: .vi)))\nBản demo cục bộ: lịch hẹn chưa được gửi tới chi nhánh."))
+                    ContentUnavailableView { Label { Text("Đã gửi yêu cầu đặt lịch").font(.title2.weight(.black)) } icon: { Image(systemName: "checkmark.seal.fill").foregroundStyle(IVColor.success).symbolEffect(.bounce, options: .nonRepeating, value: booked.id) } } description: { Text("Mã \(booked.code) · \(booked.startsAt.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened, locale: .vi)))\nBản demo cục bộ: lịch hẹn chưa được gửi tới chi nhánh.") }.transition(.scale(scale: 0.9).combined(with: .opacity))
                     BookingRow(booking: booked)
                 } else {
                     StepIndicator(step: step) { if $0 < step { step = $0 } }
@@ -39,6 +39,8 @@ struct BookingFlowView: View {
                 else { Button("Xác nhận đặt lịch") { confirm() } }
             }.buttonStyle(.ivPrimary).padding().background(.bar)
         }
+        .sensoryFeedback(.selection, trigger: [package?.id, branch?.id, slot.map { "\($0)" }])
+        .sensoryFeedback(.success, trigger: booked?.id)
         .onChange(of: branch) { slot = nil }
         .onChange(of: day) { slot = nil }
     }
@@ -65,7 +67,7 @@ struct BookingFlowView: View {
             }
             if let package {
                 VStack(alignment: .leading, spacing: 10) {
-                    HStack { IVSectionHeader(title: "Gói dịch vụ đã chọn"); Spacer(); Button("Sửa đổi") { step = 1 }.buttonStyle(.bordered) }
+                    HStack { IVSectionHeader(title: "Gói dịch vụ đã chọn"); Spacer(); Button("Sửa đổi") { step = 1 }.buttonStyle(.ivChip) }
                     PackageCard(package: package, selected: false)
                 }
             }
@@ -121,7 +123,7 @@ struct BookingFlowView: View {
 
     private func confirm() {
         guard let vehicle = store.selectedVehicle, let package, let branch, let slot else { return }
-        booked = store.book(vehicleID: vehicle.id, package: package, branch: branch, startsAt: slot)
+        withAnimation(.spring(duration: 0.35)) { booked = store.book(vehicleID: vehicle.id, package: package, branch: branch, startsAt: slot) }
     }
 }
 
@@ -144,7 +146,7 @@ private struct StepIndicator: View {
     private func item(_ index: Int) -> some View {
         VStack(spacing: 6) {
             ZStack {
-                Circle().fill(index < step ? IVColor.primaryFill : index == step ? IVColor.accent : IVColor.background).overlay { Circle().stroke(index > step ? IVColor.border : .clear) }
+                Circle().fill(index < step ? IVColor.primaryFill : index == step ? IVColor.accent : IVColor.surface).overlay { Circle().strokeBorder(IVColor.ink.opacity(index > step ? 0.3 : 1), lineWidth: 2) }
                 if index < step { Image(systemName: "checkmark").font(.headline).foregroundStyle(.white) } else { Text("\(index)").font(.headline).foregroundStyle(index == step ? IVColor.onAccent : .secondary) }
             }.frame(width: 40, height: 40)
             Text(titles[index - 1]).font(.caption.weight(index == step ? .bold : .regular)).foregroundStyle(index > step ? .secondary : IVColor.ink).multilineTextAlignment(.center)
@@ -165,9 +167,10 @@ private struct PackageCard: View {
 }
 
 private extension View {
+    /// Selected cards pop out with a hard shadow; the rest sit flat.
     func selectableCard(_ selected: Bool, padding: CGFloat = IVSpacing.md) -> some View {
         self.padding(padding)
-            .background(selected ? IVColor.primary.opacity(0.12) : IVColor.surface, in: RoundedRectangle(cornerRadius: IVRadius.control, style: .continuous))
-            .overlay { RoundedRectangle(cornerRadius: IVRadius.control, style: .continuous).stroke(selected ? IVColor.primary : IVColor.border, lineWidth: selected ? 2 : 1) }
+            .ivBrutal(selected ? IVColor.primary.opacity(0.18) : IVColor.surface, radius: IVRadius.control, shadow: selected ? 4 : 0)
+            .animation(.snappy(duration: 0.18), value: selected)
     }
 }

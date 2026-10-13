@@ -34,6 +34,62 @@ struct iVehicleAppTests {
         #expect(store.activities.first?.title.hasPrefix("Đã đặt lịch IV-") == true)
     }
 
+    @Test func savedDataSurvivesRelaunch() throws {
+        let url = FileManager.default.temporaryDirectory.appending(path: "ivehicle-\(UUID().uuidString)/store.json")
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        let store = AppStore(storeURL: url)
+        let proposal = try #require(store.proposals.first)
+        store.decide(proposal.id, .approved)
+        try store.save()
+
+        let reopened = AppStore(storeURL: url)
+
+        #expect(reopened.proposals.first?.decision == .approved)
+        #expect(reopened.vehicles == store.vehicles)
+        #expect(reopened.activities.count == store.activities.count)
+    }
+
+    @Test func unreadableSaveIsKeptAside() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "ivehicle-\(UUID().uuidString)")
+        let url = folder.appending(path: "store.json")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data("not json".utf8).write(to: url)
+
+        let store = AppStore(storeURL: url)
+        try store.save()
+
+        #expect(store.vehicles.count == 1)
+        let backups = try FileManager.default.contentsOfDirectory(atPath: folder.path()).filter { $0.contains("unreadable") }
+        #expect(backups.count == 1)
+        #expect(try String(contentsOf: folder.appending(path: backups[0]), encoding: .utf8) == "not json")
+    }
+
+    @Test func newMaintenanceReplacesOlderRecordOfSameItem() throws {
+        let store = AppStore()
+        let vehicle = try #require(store.selectedVehicle)
+        let old = try #require(store.maintenance.first)
+        let expenseCount = store.expenses.count
+
+        store.addMaintenance(MaintenanceRecord(vehicleID: vehicle.id, title: "dầu động cơ ", performedAt: .now, odometer: 29_000, intervalDays: 180, intervalKilometres: 5_000, costVND: 900_000))
+
+        let current = store.currentMaintenance(for: vehicle.id)
+        #expect(current.count == 1)
+        #expect(current.first?.id != old.id)
+        #expect(store.selectedVehicle?.odometer == 29_000)
+        #expect(store.expenses.count == expenseCount + 1)
+        #expect(store.currentMaintenance(for: UUID()).isEmpty)
+    }
+
+    @Test func odometerOnlyMovesForward() throws {
+        let store = AppStore()
+        let vehicle = try #require(store.selectedVehicle)
+
+        #expect(store.updateOdometer(vehicle.id, to: vehicle.odometer - 1) == false)
+        #expect(store.updateOdometer(vehicle.id, to: vehicle.odometer + 120))
+        #expect(store.selectedVehicle?.odometer == vehicle.odometer + 120)
+    }
+
     @Test func decidingUnknownProposalChangesNothing() {
         let store = AppStore()
         let activityCount = store.activities.count

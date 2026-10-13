@@ -17,6 +17,8 @@ struct RootView: View {
             }
         }.sheet(isPresented: $rescuePresented) { NavigationStack { RescueFlowView() } }
         .preferredColorScheme(appearance == "dark" ? .dark : appearance == "light" ? .light : nil)
+        .fontDesign(.rounded)
+        .sensoryFeedback(.impact(weight: .heavy), trigger: rescuePresented) { _, opened in opened }
     }
 }
 
