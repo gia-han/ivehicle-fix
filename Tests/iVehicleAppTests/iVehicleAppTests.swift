@@ -19,6 +19,21 @@ struct iVehicleAppTests {
         #expect(store.activities.first?.title == "Đã phê duyệt")
     }
 
+    @Test func bookingIsListedAndLogged() throws {
+        let store = AppStore()
+        let vehicle = try #require(store.selectedVehicle)
+        let package = try #require(store.packages.first), branch = try #require(store.branches.first)
+        let past = Date.now.addingTimeInterval(-3_600), soon = Date.now.addingTimeInterval(86_400), later = Date.now.addingTimeInterval(172_800)
+
+        store.book(vehicleID: vehicle.id, package: package, branch: branch, startsAt: later)
+        let next = store.book(vehicleID: vehicle.id, package: package, branch: branch, startsAt: soon)
+        store.book(vehicleID: vehicle.id, package: package, branch: branch, startsAt: past)
+
+        #expect(store.bookings.count == 3)
+        #expect(store.nextBooking?.id == next.id)
+        #expect(store.activities.first?.title.hasPrefix("Đã đặt lịch IV-") == true)
+    }
+
     @Test func decidingUnknownProposalChangesNothing() {
         let store = AppStore()
         let activityCount = store.activities.count

@@ -15,7 +15,7 @@ struct VehicleListView: View {
                     HStack(spacing: 14) {
                         Image(systemName: vehicle.vehicleType == .motorcycle ? "motorcycle.fill" : "car.side.fill")
                             .font(.title2)
-                            .foregroundStyle(.cyan)
+                            .foregroundStyle(IVColor.primary)
                             .frame(width: 44)
                         VStack(alignment: .leading) {
                             HStack {
@@ -34,7 +34,7 @@ struct VehicleListView: View {
                 }
                 .swipeActions {
                     Button("Xe chính") { store.setPrimary(vehicle.id) }
-                        .tint(.cyan)
+                        .tint(IVColor.primary)
                 }
             }
         }
@@ -65,10 +65,19 @@ struct AddVehicleView: View {
     @State private var propulsion = PropulsionType.gasoline
     @State private var isScanning = false
     @State private var error: String?
-    var body: some View { Form { Section("Quét đăng ký xe") { PhotosPicker(selection: $photo, matching: .images) { Label("Chọn ảnh đăng ký", systemImage: "doc.viewfinder") }.disabled(isScanning).onChange(of: photo) { _, item in Task { await recognize(item) } }; if isScanning { ProgressView("Đang nhận dạng...") }; Text("OCR chỉ điền nháp. Hãy kiểm tra và xác nhận trước khi lưu.").font(.caption).foregroundStyle(.secondary); if let error { Text(error).foregroundStyle(.red) } }
+    var body: some View { Form { Section("Quét đăng ký xe") { PhotosPicker(selection: $photo, matching: .images) { Label("Chọn ảnh đăng ký", systemImage: "doc.viewfinder") }.disabled(isScanning).onChange(of: photo) { _, item in Task { await recognize(item) } }; if isScanning { ProgressView("Đang nhận dạng...") }; Text("OCR chỉ điền nháp. Hãy kiểm tra và xác nhận trước khi lưu.").font(.caption).foregroundStyle(.secondary); if let error { Text(error).foregroundStyle(IVColor.sosText) } }
         Section("Thông tin đã kiểm tra") { TextField("Biển số", text: $plate).textInputAutocapitalization(.characters); TextField("VIN / số khung", text: $vin).textInputAutocapitalization(.characters); TextField("Hãng", text: $manufacturer); TextField("Mẫu xe", text: $model); Stepper("Năm: \(year)", value: $year, in: 1980...Calendar.current.component(.year, from: .now) + 1); TextField("ODO (km)", value: $odometer, format: .number).keyboardType(.numberPad); Picker("Loại xe", selection: $type) { ForEach(VehicleType.allCases, id: \.self) { Text($0.rawValue).tag($0) } }; Picker("Động lực", selection: $propulsion) { ForEach(PropulsionType.allCases, id: \.self) { Text($0.rawValue).tag($0) } } }
     }.navigationTitle("Thêm phương tiện").navigationBarTitleDisplayMode(.inline).toolbar { ToolbarItem(placement: .cancellationAction) { Button("Hủy") { dismiss() } }; ToolbarItem(placement: .confirmationAction) { Button("Xác nhận") { store.addVehicle(.init(ownerID: store.vehicles.first?.ownerID ?? UUID(), plateNumber: plate, vin: vin, manufacturer: manufacturer, model: model, modelYear: year, vehicleType: type, propulsionType: propulsion, odometer: odometer)); dismiss() }.disabled(plate.trimmingCharacters(in: .whitespaces).isEmpty || manufacturer.isEmpty || model.isEmpty) } } }
-    private func recognize(_ item: PhotosPickerItem?) async { guard let data = try? await item?.loadTransferable(type: Data.self), let image = CIImage(data: data) else { return }; isScanning = true; defer { isScanning = false }; let request = VNRecognizeTextRequest(); request.recognitionLevel = .accurate; request.recognitionLanguages = ["vi-VN", "en-US"]; do { try VNImageRequestHandler(ciImage: image).perform([request]); let text = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n"); let result = VehicleRegistrationParser.parse(text); plate = result.plateNumber ?? plate; vin = result.vin ?? vin; manufacturer = result.manufacturer ?? manufacturer } catch { self.error = "Không thể đọc ảnh. Vui lòng nhập thủ công." } }
+    private func recognize(_ item: PhotosPickerItem?) async { guard let item else { return }; error = nil; isScanning = true; defer { isScanning = false }
+        do {
+            guard let data = try await item.loadTransferable(type: Data.self) else { throw CocoaError(.fileReadCorruptFile) }
+            // Vision is synchronous and slow; keep it off the main thread so the form stays responsive.
+            let text = try await Task.detached { let request = VNRecognizeTextRequest(); request.recognitionLevel = .accurate; request.recognitionLanguages = ["vi-VN", "en-US"]; try VNImageRequestHandler(data: data).perform([request]); return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n") }.value
+            let result = VehicleRegistrationParser.parse(text)
+            if result.plateNumber == nil, result.vin == nil, result.manufacturer == nil { error = "Không nhận dạng được thông tin. Vui lòng nhập thủ công."; return }
+            plate = result.plateNumber ?? plate; vin = result.vin ?? vin; manufacturer = result.manufacturer ?? manufacturer
+        } catch { self.error = "Không thể đọc ảnh. Vui lòng nhập thủ công." }
+    }
 }
 
 struct VehicleDetailView: View {

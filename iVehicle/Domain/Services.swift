@@ -54,3 +54,11 @@ public enum VehicleRegistrationParser {
 public protocol VehicleRepository: Sendable { func vehicles() async throws -> [Vehicle]; func save(_ vehicle: Vehicle) async throws; func delete(id: UUID) async throws }
 public protocol RescueTrackingService: Sendable { func startTracking(requestID: UUID) -> AsyncStream<(latitude: Double, longitude: Double)> }
 public protocol VehicleAIService: Sendable { func answer(question: String, vehicle: Vehicle, history: [ActivityEvent]) async throws -> String }
+
+public enum BookingScheduler {
+    /// Hourly start times within the branch's opening hours that are still in the future.
+    public static func slots(on day: Date, at branch: ServiceBranch, now: Date = .now, calendar: Calendar = .current) -> [Date] {
+        let start = calendar.startOfDay(for: day)
+        return (branch.openingHour..<branch.closingHour).compactMap { calendar.date(byAdding: .hour, value: $0, to: start) }.filter { $0 > now }
+    }
+}
