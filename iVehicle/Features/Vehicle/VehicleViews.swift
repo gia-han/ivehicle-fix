@@ -1,0 +1,78 @@
+import SwiftUI
+import PhotosUI
+import Vision
+
+struct VehicleListView: View {
+    @Environment(AppStore.self) private var store
+    @Binding var rescuePresented: Bool
+    @State private var adding = false
+    var body: some View {
+        List {
+            ForEach(store.vehicles) { vehicle in
+                NavigationLink {
+                    VehicleDetailView(vehicle: vehicle, rescuePresented: $rescuePresented)
+                } label: {
+                    HStack(spacing: 14) {
+                        Image(systemName: vehicle.vehicleType == .motorcycle ? "motorcycle.fill" : "car.side.fill")
+                            .font(.title2)
+                            .foregroundStyle(.cyan)
+                            .frame(width: 44)
+                        VStack(alignment: .leading) {
+                            HStack {
+                                Text("\(vehicle.manufacturer) \(vehicle.model)").font(.headline)
+                                if vehicle.isPrimary {
+                                    Image(systemName: "star.fill")
+                                        .foregroundStyle(.yellow)
+                                        .accessibilityLabel("Xe chính")
+                                }
+                            }
+                            Text("\(vehicle.plateNumber) · \(vehicle.modelYear) · \(vehicle.odometer.formatted()) km")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                .swipeActions {
+                    Button("Xe chính") { store.setPrimary(vehicle.id) }
+                        .tint(.cyan)
+                }
+            }
+        }
+        .safeAreaInset(edge: .bottom) {
+            RescueButton { rescuePresented = true }
+                .padding()
+                .background(.bar)
+        }
+        .navigationTitle("Phương tiện")
+        .toolbar {
+            Button { adding = true } label: { Label("Thêm xe", systemImage: "plus") }
+        }
+        .sheet(isPresented: $adding) { NavigationStack { AddVehicleView() } }
+    }
+}
+
+struct AddVehicleView: View {
+    @Environment(AppStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    @State private var photo: PhotosPickerItem?
+    @State private var plate = ""
+    @State private var vin = ""
+    @State private var manufacturer = ""
+    @State private var model = ""
+    @State private var year = Calendar.current.component(.year, from: .now)
+    @State private var odometer = 0
+    @State private var type = VehicleType.car
+    @State private var propulsion = PropulsionType.gasoline
+    @State private var isScanning = false
+    @State private var error: String?
+    var body: some View { Form { Section("Quét đăng ký xe") { PhotosPicker(selection: $photo, matching: .images) { Label("Chọn ảnh đăng ký", systemImage: "doc.viewfinder") }.disabled(isScanning).onChange(of: photo) { _, item in Task { await recognize(item) } }; if isScanning { ProgressView("Đang nhận dạng...") }; Text("OCR chỉ điền nháp. Hãy kiểm tra và xác nhận trước khi lưu.").font(.caption).foregroundStyle(.secondary); if let error { Text(error).foregroundStyle(.red) } }
+        Section("Thông tin đã kiểm tra") { TextField("Biển số", text: $plate).textInputAutocapitalization(.characters); TextField("VIN / số khung", text: $vin).textInputAutocapitalization(.characters); TextField("Hãng", text: $manufacturer); TextField("Mẫu xe", text: $model); Stepper("Năm: \(year)", value: $year, in: 1980...Calendar.current.component(.year, from: .now) + 1); TextField("ODO (km)", value: $odometer, format: .number).keyboardType(.numberPad); Picker("Loại xe", selection: $type) { ForEach(VehicleType.allCases, id: \.self) { Text($0.rawValue).tag($0) } }; Picker("Động lực", selection: $propulsion) { ForEach(PropulsionType.allCases, id: \.self) { Text($0.rawValue).tag($0) } } }
+    }.navigationTitle("Thêm phương tiện").navigationBarTitleDisplayMode(.inline).toolbar { ToolbarItem(placement: .cancellationAction) { Button("Hủy") { dismiss() } }; ToolbarItem(placement: .confirmationAction) { Button("Xác nhận") { store.addVehicle(.init(ownerID: store.vehicles.first?.ownerID ?? UUID(), plateNumber: plate, vin: vin, manufacturer: manufacturer, model: model, modelYear: year, vehicleType: type, propulsionType: propulsion, odometer: odometer)); dismiss() }.disabled(plate.trimmingCharacters(in: .whitespaces).isEmpty || manufacturer.isEmpty || model.isEmpty) } } }
+    private func recognize(_ item: PhotosPickerItem?) async { guard let data = try? await item?.loadTransferable(type: Data.self), let image = CIImage(data: data) else { return }; isScanning = true; defer { isScanning = false }; let request = VNRecognizeTextRequest(); request.recognitionLevel = .accurate; request.recognitionLanguages = ["vi-VN", "en-US"]; do { try VNImageRequestHandler(ciImage: image).perform([request]); let text = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n"); let result = VehicleRegistrationParser.parse(text); plate = result.plateNumber ?? plate; vin = result.vin ?? vin; manufacturer = result.manufacturer ?? manufacturer } catch { self.error = "Không thể đọc ảnh. Vui lòng nhập thủ công." } }
+}
+
+struct VehicleDetailView: View {
+    let vehicle: Vehicle; @Binding var rescuePresented: Bool
+    var body: some View { List { Section { LabeledContent("Biển số", value: vehicle.plateNumber); LabeledContent("VIN", value: vehicle.vin.isEmpty ? "Chưa cập nhật" : vehicle.vin); LabeledContent("ODO", value: "\(vehicle.odometer.formatted()) km"); LabeledContent("Động lực", value: vehicle.propulsionType.rawValue) } header: { Text("Tổng quan") }; Section("Hồ sơ") { NavigationLink("Bảo dưỡng") { MaintenanceView() }; NavigationLink("Sửa chữa & báo giá") { RepairView() }; NavigationLink("Chi phí") { ExpenseView() }; NavigationLink("Tài liệu") { IVEmptyState(icon: "doc.text", title: "Chưa có tài liệu", detail: "Thêm bảo hiểm, đăng kiểm hoặc hóa đơn.") }; NavigationLink("AI Insights") { AIAssistantView() } }; Section { RescueButton { rescuePresented = true }.listRowInsets(.init()).listRowBackground(Color.clear) } }.navigationTitle("\(vehicle.manufacturer) \(vehicle.model)") }
+}
+

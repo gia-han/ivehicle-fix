@@ -1,0 +1,25 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 60;
+	objects = {
+		A00000000000000000000001 = {isa = PBXProject; attributes = {BuildIndependentTargetsInParallel = 1; LastSwiftUpdateCheck = 1600; LastUpgradeCheck = 1600;}; buildConfigurationList = A00000000000000000000002; compatibilityVersion = "Xcode 15.0"; developmentRegion = en; knownRegions = (en, Base); mainGroup = A00000000000000000000003; productRefGroup = A00000000000000000000004; projectDirPath = ""; targets = (A00000000000000000000005,); };
+		A00000000000000000000003 = {isa = PBXGroup; children = (A00000000000000000000006, A00000000000000000000004,); sourceTree = "<group>";};
+		A00000000000000000000004 = {isa = PBXGroup; children = (A00000000000000000000007,); name = Products; sourceTree = "<group>";};
+		A00000000000000000000006 = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (); explicitFileTypes = {}; explicitFolders = (); path = iVehicle; sourceTree = "<group>";};
+		A00000000000000000000007 = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = iVehicle.app; sourceTree = BUILT_PRODUCTS_DIR;};
+		A00000000000000000000005 = {isa = PBXNativeTarget; buildConfigurationList = A00000000000000000000008; buildPhases = (A00000000000000000000009, A0000000000000000000000A, A0000000000000000000000B,); buildRules = (); dependencies = (); fileSystemSynchronizedGroups = (A00000000000000000000006,); name = iVehicle; productName = iVehicle; productReference = A00000000000000000000007; productType = "com.apple.product-type.application";};
+		A00000000000000000000009 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0;};
+		A0000000000000000000000A = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0;};
+		A0000000000000000000000B = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0;};
+		A00000000000000000000002 = {isa = XCConfigurationList; buildConfigurations = (A0000000000000000000000C, A0000000000000000000000D,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release;};
+		A00000000000000000000008 = {isa = XCConfigurationList; buildConfigurations = (A0000000000000000000000E, A0000000000000000000000F,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release;};
+		A0000000000000000000000C = {isa = XCBuildConfiguration; buildSettings = {CLANG_ENABLE_MODULES = YES; SWIFT_VERSION = 6.0;}; name = Debug;};
+		A0000000000000000000000D = {isa = XCBuildConfiguration; buildSettings = {CLANG_ENABLE_MODULES = YES; SWIFT_VERSION = 6.0;}; name = Release;};
+		A0000000000000000000000E = {isa = XCBuildConfiguration; buildSettings = {CODE_SIGN_STYLE = Automatic; CURRENT_PROJECT_VERSION = 1; DEVELOPMENT_ASSET_PATHS = ""; ENABLE_PREVIEWS = YES; GENERATE_INFOPLIST_FILE = YES; INFOPLIST_KEY_CFBundleDisplayName = iVehicle; INFOPLIST_KEY_NSCameraUsageDescription = "iVehicle dùng camera khi bạn chọn quét giấy đăng ký hoặc chụp tình trạng xe."; INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Vị trí điện thoại được dùng khi bạn yêu cầu cứu hộ, tìm garage hoặc lưu vị trí đỗ xe."; INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "iVehicle chỉ đọc ảnh bạn chọn để nhận dạng giấy tờ hoặc tình trạng xe."; INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES; INFOPLIST_KEY_UILaunchScreen_Generation = YES; INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = UIInterfaceOrientationPortrait; IPHONEOS_DEPLOYMENT_TARGET = 18.0; MARKETING_VERSION = 0.1.0; PRODUCT_BUNDLE_IDENTIFIER = com.ivehicle.customer; PRODUCT_NAME = "$(TARGET_NAME)"; SDKROOT = iphoneos; SWIFT_EMIT_LOC_STRINGS = YES; SWIFT_STRICT_CONCURRENCY = complete; SWIFT_VERSION = 6.0; TARGETED_DEVICE_FAMILY = "1";}; name = Debug;};
+		A0000000000000000000000F = {isa = XCBuildConfiguration; buildSettings = {CODE_SIGN_STYLE = Automatic; CURRENT_PROJECT_VERSION = 1; GENERATE_INFOPLIST_FILE = YES; INFOPLIST_KEY_CFBundleDisplayName = iVehicle; INFOPLIST_KEY_NSCameraUsageDescription = "iVehicle dùng camera khi bạn chọn quét giấy đăng ký hoặc chụp tình trạng xe."; INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Vị trí điện thoại được dùng khi bạn yêu cầu cứu hộ, tìm garage hoặc lưu vị trí đỗ xe."; INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "iVehicle chỉ đọc ảnh bạn chọn để nhận dạng giấy tờ hoặc tình trạng xe."; INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES; INFOPLIST_KEY_UILaunchScreen_Generation = YES; INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = UIInterfaceOrientationPortrait; IPHONEOS_DEPLOYMENT_TARGET = 18.0; MARKETING_VERSION = 0.1.0; PRODUCT_BUNDLE_IDENTIFIER = com.ivehicle.customer; PRODUCT_NAME = "$(TARGET_NAME)"; SDKROOT = iphoneos; SWIFT_COMPILATION_MODE = wholemodule; SWIFT_STRICT_CONCURRENCY = complete; SWIFT_VERSION = 6.0; TARGETED_DEVICE_FAMILY = "1"; VALIDATE_PRODUCT = YES;}; name = Release;};
+	};
+	rootObject = A00000000000000000000001;
+}
+

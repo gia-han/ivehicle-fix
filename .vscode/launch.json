@@ -1,0 +1,24 @@
+{
+    "configurations": [
+        {
+            "type": "swift",
+            "request": "launch",
+            "args": [],
+            "cwd": "${workspaceFolder:Ivehicle update}",
+            "name": "Debug domain-verifier",
+            "target": "domain-verifier",
+            "configuration": "debug",
+            "preLaunchTask": "swift: Build Debug domain-verifier"
+        },
+        {
+            "type": "swift",
+            "request": "launch",
+            "args": [],
+            "cwd": "${workspaceFolder:Ivehicle update}",
+            "name": "Release domain-verifier",
+            "target": "domain-verifier",
+            "configuration": "release",
+            "preLaunchTask": "swift: Build Release domain-verifier"
+        }
+    ]
+}
