@@ -12,7 +12,7 @@ let package = Package(
     ],
     targets: [
         // App state from the Xcode app, compiled here so `swift test` covers it.
-        .target(name: "iVehicleAppCore", dependencies: ["iVehicleDomain"], path: "iVehicle/App", sources: ["AppStore.swift"]),
+        .target(name: "iVehicleAppCore", dependencies: ["iVehicleDomain"], path: "iVehicle/App", sources: ["AppStore.swift", "APIClient.swift"]),
         .target(name: "iVehicleDomain", path: "iVehicle/Domain"),
         .executableTarget(name: "DomainVerifier", dependencies: ["iVehicleDomain"], path: "Verification"),
         .testTarget(

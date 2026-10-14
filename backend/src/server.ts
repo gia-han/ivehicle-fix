@@ -1,0 +1,27 @@
+import { gemini } from "./ai.ts";
+import { buildApp } from "./app.ts";
+import { connect, migrate } from "./db.ts";
+
+const env = (name: string, fallback?: string) => {
+  const value = process.env[name] ?? fallback;
+  if (value === undefined || value === "") throw new Error(`Missing environment variable ${name} (see .env.example)`);
+  return value;
+};
+
+const db = await connect(env("DATABASE_URL", "pglite:./data/dev"));
+await migrate(db);
+const app = buildApp({
+  db,
+  sessionSecret: env("SESSION_SECRET"),
+  appleBundleId: env("APPLE_BUNDLE_ID", "com.ivehicle.customer"),
+  allowDevLogin: process.env.ALLOW_DEV_LOGIN === "true",
+  ai: process.env.GEMINI_API_KEY
+    ? gemini(process.env.GEMINI_API_KEY, (process.env.GEMINI_MODELS ?? "gemini-3.5-flash,gemini-3.5-flash-lite,gemini-flash-latest").split(",").map((m) => m.trim()).filter(Boolean))
+    : undefined,
+  aiHourlyLimit: Number(process.env.AI_HOURLY_LIMIT ?? 30),
+  logger: true,
+});
+if (process.env.ALLOW_DEV_LOGIN === "true") app.log.warn("ALLOW_DEV_LOGIN is on: anyone can sign in with just an email. Never enable this in production.");
+
+for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, async () => { await app.close(); await db.close(); process.exit(0); });
+await app.listen({ port: Number(process.env.PORT ?? 8080), host: process.env.HOST ?? "0.0.0.0" });

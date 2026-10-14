@@ -1,4 +1,5 @@
 import SwiftUI
+import AuthenticationServices
 
 struct RootView: View {
     @Environment(AppStore.self) private var store
@@ -16,8 +17,10 @@ struct RootView: View {
                 }.tint(IVColor.primary)
             }
         }.sheet(isPresented: $rescuePresented) { NavigationStack { RescueFlowView() } }
+        .task(id: store.session == .signedIn) { await store.refresh() }
+        .alert("Không thực hiện được", isPresented: Binding(get: { store.errorMessage != nil }, set: { if !$0 { store.errorMessage = nil } })) { Button("OK", role: .cancel) {} } message: { Text(store.errorMessage ?? "") }
         .preferredColorScheme(appearance == "dark" ? .dark : appearance == "light" ? .light : nil)
-        .fontDesign(.rounded)
+        .font(.iv(.body)) // default for text without an explicit style (lists, forms, buttons)
         .sensoryFeedback(.impact(weight: .heavy), trigger: rescuePresented) { _, opened in opened }
     }
 }
@@ -25,6 +28,40 @@ struct RootView: View {
 struct SignInView: View {
     @Environment(AppStore.self) private var store
     @State private var email = ""
-    var body: some View { NavigationStack { VStack(spacing: 24) { Spacer(); Image(systemName: "car.side.fill").font(.system(size: 64)).foregroundStyle(IVColor.primary); Text("iVehicle").font(.largeTitle.bold()); Text("Quản lý bảo dưỡng, sửa chữa minh bạch và cứu hộ.").multilineTextAlignment(.center).foregroundStyle(.secondary); TextField("Email", text: $email).textContentType(.emailAddress).keyboardType(.emailAddress).textFieldStyle(.roundedBorder); Button("Đăng nhập demo") { store.session = .signedIn }.buttonStyle(.ivPrimary); Text("Bản demo cục bộ. Chưa kết nối email, Google, Apple hoặc OTP.").font(.caption).foregroundStyle(.secondary); Spacer() }.padding() } }
-}
+    @State private var busy = false
 
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 20) {
+                Spacer()
+                Image(systemName: "car.side.fill").font(.system(size: 56)).foregroundStyle(.white).frame(width: 110, height: 90).ivBrutal(IVColor.primaryFill, radius: IVRadius.card)
+                Text("iVehicle").font(.iv(.largeTitle, .black))
+                Text("Quản lý bảo dưỡng, sửa chữa minh bạch và cứu hộ.").multilineTextAlignment(.center).foregroundStyle(.secondary)
+                if store.isConnected {
+                    SignInWithAppleButton(.signIn) { $0.requestedScopes = [.fullName, .email] } onCompletion: { result in
+                        guard case .success(let auth) = result, let credential = auth.credential as? ASAuthorizationAppleIDCredential,
+                              let tokenData = credential.identityToken, let token = String(data: tokenData, encoding: .utf8) else {
+                            if case .failure(let error) = result, (error as? ASAuthorizationError)?.code != .canceled { store.errorMessage = "Không đăng nhập được với Apple." }
+                            return
+                        }
+                        let name = [credential.fullName?.familyName, credential.fullName?.givenName].compactMap { $0 }.joined(separator: " ")
+                        Task { busy = true; await store.attempt { try await store.signInWithApple(identityToken: token, displayName: name) }; busy = false }
+                    }
+                    .frame(height: 50).clipShape(RoundedRectangle(cornerRadius: IVRadius.control))
+                    #if DEBUG
+                    VStack(spacing: 10) {
+                        TextField("Email (máy chủ dev)", text: $email).textContentType(.emailAddress).keyboardType(.emailAddress).textInputAutocapitalization(.never).autocorrectionDisabled().textFieldStyle(.roundedBorder)
+                        Button { Task { busy = true; await store.attempt { try await store.signIn(email: email.trimmingCharacters(in: .whitespaces)) }; busy = false } } label: { Text(busy ? "Đang đăng nhập…" : "Đăng nhập bằng email (dev)") }
+                            .buttonStyle(.ivPrimary).disabled(busy || !email.contains("@"))
+                    }
+                    #endif
+                    Button("Dùng bản demo offline") { store.useOfflineDemo() }.font(.iv(.footnote))
+                } else {
+                    Button("Vào bản demo") { store.session = .signedIn }.buttonStyle(.ivPrimary)
+                    Text("Bản demo cục bộ, chưa kết nối máy chủ.").font(.iv(.caption)).foregroundStyle(.secondary)
+                }
+                Spacer()
+            }.padding()
+        }
+    }
+}

@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import CoreText
 
 enum IVSpacing { static let xs: CGFloat = 6, sm: CGFloat = 10, md: CGFloat = 16, lg: CGFloat = 24, xl: CGFloat = 32 }
 enum IVRadius { static let card: CGFloat = 22, control: CGFloat = 14 }
@@ -26,6 +27,41 @@ enum IVColor {
 
 // The app ships in Vietnamese only, so dates follow Vietnamese formatting even on English-language phones.
 extension Locale { static let vi = Locale(identifier: "vi_VN") }
+
+/// Be Vietnam Pro (SIL OFL, Resources/Fonts): designed for Vietnamese diacritics. Sizes follow Dynamic Type.
+enum IVFont {
+    static func name(_ weight: Font.Weight) -> String {
+        switch weight {
+        case .black, .heavy, .bold: "BeVietnamPro-Bold"
+        case .semibold: "BeVietnamPro-SemiBold"
+        case .medium: "BeVietnamPro-Medium"
+        default: "BeVietnamPro-Regular"
+        }
+    }
+    /// iOS default sizes at the standard text size.
+    static func size(_ style: Font.TextStyle) -> CGFloat {
+        switch style {
+        case .largeTitle: 34; case .title: 28; case .title2: 22; case .title3: 20; case .headline, .body: 17
+        case .callout: 16; case .subheadline: 15; case .footnote: 13; case .caption: 12; case .caption2: 11
+        @unknown default: 17
+        }
+    }
+    /// Registers the bundled fonts for this process (no Info.plist entry needed).
+    static func register() {
+        for url in Bundle.main.urls(forResourcesWithExtension: "ttf", subdirectory: nil) ?? [] { CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil) }
+        let title = UIFont(name: name(.bold), size: 17) ?? .boldSystemFont(ofSize: 17)
+        UINavigationBar.appearance().titleTextAttributes = [.font: UIFontMetrics(forTextStyle: .headline).scaledFont(for: title)]
+        UINavigationBar.appearance().largeTitleTextAttributes = [.font: UIFontMetrics(forTextStyle: .largeTitle).scaledFont(for: title.withSize(32))]
+        UITabBarItem.appearance().setTitleTextAttributes([.font: UIFont(name: name(.medium), size: 10) ?? .systemFont(ofSize: 10)], for: .normal)
+    }
+}
+
+extension Font {
+    /// App font for a text style; headline defaults to semibold like the system style.
+    static func iv(_ style: Font.TextStyle, _ weight: Font.Weight? = nil) -> Font {
+        .custom(IVFont.name(weight ?? (style == .headline ? .semibold : .regular)), size: IVFont.size(style), relativeTo: style)
+    }
+}
 
 extension Color {
     init(hex: UInt32) { self.init(red: Double(hex >> 16 & 0xFF) / 255, green: Double(hex >> 8 & 0xFF) / 255, blue: Double(hex & 0xFF) / 255) }
@@ -54,7 +90,7 @@ extension View {
 struct IVPrimaryButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label.font(.headline.weight(.heavy)).frame(maxWidth: .infinity).padding(.vertical, 14)
+        configuration.label.font(.iv(.headline, .heavy)).frame(maxWidth: .infinity).padding(.vertical, 14)
             .foregroundStyle(IVColor.onAccent.opacity(isEnabled ? 1 : 0.5))
             .ivBrutal(isEnabled ? IVColor.accent : IVColor.accent.opacity(0.35), radius: IVRadius.control, shadow: isEnabled ? 4 : 0, pressed: configuration.isPressed)
             .animation(.snappy(duration: 0.12), value: configuration.isPressed)
@@ -65,7 +101,7 @@ extension ButtonStyle where Self == IVPrimaryButtonStyle { static var ivPrimary:
 /// Small outlined chip button (e.g. "Đổi xe", "Sửa đổi").
 struct IVChipButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label.font(.subheadline.weight(.bold)).padding(.horizontal, 12).padding(.vertical, 7).foregroundStyle(IVColor.ink)
+        configuration.label.font(.iv(.subheadline, .bold)).padding(.horizontal, 12).padding(.vertical, 7).foregroundStyle(IVColor.ink)
             .ivBrutal(IVColor.surface, radius: 10, shadow: 3, pressed: configuration.isPressed)
             .animation(.snappy(duration: 0.12), value: configuration.isPressed)
     }
@@ -94,7 +130,7 @@ struct SOSFloatingButton: View {
     var action: () -> Void
     var body: some View {
         Button(action: action) {
-            Image(systemName: "sos").font(.title3.weight(.black)).foregroundStyle(.white).symbolEffect(.bounce, options: .repeat(.periodic(delay: 3))) // bounce, not breathe: breathe fades the label and drops contrast
+            Image(systemName: "sos").font(.iv(.title3, .black)).foregroundStyle(.white).symbolEffect(.bounce, options: .repeat(.periodic(delay: 3))) // bounce, not breathe: breathe fades the label and drops contrast
                 .frame(width: 64, height: 64).ivBrutal(IVColor.sos, radius: 32)
         }.buttonStyle(.ivPressable).accessibilityLabel("Gọi cứu hộ").accessibilityHint("Mở quy trình yêu cầu cứu hộ")
     }
@@ -102,17 +138,17 @@ struct SOSFloatingButton: View {
 
 struct IVSectionHeader: View {
     let title: String
-    var body: some View { Label { Text(title.uppercased()).font(.footnote.weight(.heavy)).tracking(0.8) } icon: { RoundedRectangle(cornerRadius: 2).frame(width: 8, height: 8) }.foregroundStyle(IVColor.ink).accessibilityAddTraits(.isHeader) }
+    var body: some View { Label { Text(title.uppercased()).font(.iv(.footnote, .heavy)).tracking(0.8) } icon: { RoundedRectangle(cornerRadius: 2).frame(width: 8, height: 8) }.foregroundStyle(IVColor.ink).accessibilityAddTraits(.isHeader) }
 }
 
 struct IVStatusBadge: View {
     let text: String; var color: Color = IVColor.primary
-    var body: some View { Text(text).font(.caption.weight(.bold)).padding(.horizontal, 10).padding(.vertical, 5).foregroundStyle(color).background(color.opacity(0.13), in: Capsule()).overlay { Capsule().strokeBorder(color, lineWidth: 1.5) }.accessibilityLabel("Trạng thái: \(text)") }
+    var body: some View { Text(text).font(.iv(.caption, .bold)).padding(.horizontal, 10).padding(.vertical, 5).foregroundStyle(color).background(color.opacity(0.13), in: Capsule()).overlay { Capsule().strokeBorder(color, lineWidth: 1.5) }.accessibilityLabel("Trạng thái: \(text)") }
 }
 
 struct IVEmptyState: View { let icon: String; let title: String; let detail: String; var body: some View { ContentUnavailableView(title, systemImage: icon, description: Text(detail)) } }
 
 struct RescueButton: View {
     var action: () -> Void
-    var body: some View { Button(action: action) { Label("Cứu hộ ngay", systemImage: "sos").font(.headline.weight(.heavy)).foregroundStyle(.white).frame(maxWidth: .infinity).padding(.vertical, 14).ivBrutal(IVColor.sos, radius: IVRadius.control) }.buttonStyle(.ivPressable).accessibilityHint("Mở quy trình yêu cầu cứu hộ") }
+    var body: some View { Button(action: action) { Label("Cứu hộ ngay", systemImage: "sos").font(.iv(.headline, .heavy)).foregroundStyle(.white).frame(maxWidth: .infinity).padding(.vertical, 14).ivBrutal(IVColor.sos, radius: IVRadius.control) }.buttonStyle(.ivPressable).accessibilityHint("Mở quy trình yêu cầu cứu hộ") }
 }

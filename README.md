@@ -9,8 +9,12 @@ Native SwiftUI MVP cho khách hàng, hỗ trợ iOS 18+. Trọng tâm sản ph�
 - Domain services cho lịch bảo dưỡng, báo giá sửa chữa và ước tính cứu hộ.
 - Phê duyệt/từ chối hạng mục sửa chữa; breakdown phụ tùng, nhân công và thuế.
 - MapKit, lưu vị trí đỗ xe trong phiên, yêu cầu location theo ngữ cảnh cứu hộ.
-- Activity, chi phí, profile và AI assistant demo có cảnh báo giới hạn.
+- Activity, chi phí, profile.
+- iVehicle AI: hỏi đáp qua backend (Google Gemini), trả lời dựa trên dữ liệu xe và bảng giá; offline thì trả lời demo.
+- Font Be Vietnam Pro (SIL OFL, `iVehicle/Resources/Fonts`), co giãn theo Dynamic Type.
+- Backend Node/PostgreSQL trong `backend/` (xem `backend/README.md`); bản Debug kết nối `http://127.0.0.1:8080`.
 - Đặt lịch dịch vụ 3 bước (gói → chi nhánh, ngày, khung giờ → xác nhận); lịch hẹn chưa gửi tới chi nhánh.
+- 5 chi nhánh tạm (Q.7, Q.10, Bình Tân, Phú Nhuận, Thủ Đức) trên bản đồ; cứu hộ kéo xe tự tính quãng đường tới chi nhánh gần nhất. Giá tham khảo thị trường: `docs/PRICING_SOURCES.md`.
 - Thêm lần bảo dưỡng, cập nhật ODO (chỉ tăng); bảo dưỡng, sửa chữa, chi phí lọc theo từng xe.
 - Dữ liệu lưu cục bộ dạng JSON trong Application Support khi app vào nền; file không đọc được được giữ lại, không bị ghi đè.
 - Swift Package tests cho OCR mapping, maintenance, quotation, rescue pricing và trạng thái app (`AppStore`: phê duyệt sửa chữa, thêm xe, xe chính, đặt lịch, lưu/đọc dữ liệu, bảo dưỡng, ODO).

@@ -28,13 +28,53 @@ public enum MaintenanceScheduler {
     }
 }
 
+/// Reference prices for TP.HCM (checked 10/2026, sources in docs/PRICING_SOURCES.md); the final price is confirmed by the dispatcher.
+/// `.car` is priced as a car; `.motorcycle` and `.electric` (electric two-wheeler) as two-wheelers.
 public enum RescuePricingEngine {
+    /// Night surcharge window: 22:00–06:00 local time.
+    public static func isAfterHours(_ date: Date, calendar: Calendar = .current) -> Bool {
+        let hour = calendar.component(.hour, from: date)
+        return hour >= 22 || hour < 6
+    }
+
+    /// Problems handled by towing the vehicle away; only these use the distance.
+    public static func needsTowing(_ problem: RescueProblem) -> Bool { [.towing, .accident, .evDepleted].contains(problem) }
+
     public static func estimate(_ input: RescuePriceInput) -> Decimal {
-        let base: Decimal = input.vehicleType == .car ? 250_000 : 150_000
-        let distance = max(0, input.distanceKM) * 15_000
-        let problem: Decimal = switch input.problem { case .accident, .towing: 300_000; case .evDepleted: 200_000; case .locked: 120_000; default: 80_000 }
-        let subtotal = base + distance + problem
-        return input.isAfterHours ? subtotal * Decimal(string: "1.25")! : subtotal
+        let car = input.vehicleType == .car
+        let km = max(0, input.distanceKM)
+        let price: Decimal
+        if needsTowing(input.problem) {
+            price = car ? 550_000 + max(0, km - 10) * 25_000 : 175_000 + max(0, km - 5) * 15_000
+        } else if car {
+            // On-site service; city call-out is included in these fees.
+            price = switch input.problem { case .battery, .wontStart: 200_000; case .flatTire: 250_000; case .outOfFuel: 125_000; case .locked: 425_000; default: 200_000 }
+        } else {
+            let repair: Decimal = switch input.problem { case .battery: 100_000; case .flatTire: 75_000; case .wontStart: 150_000; default: 100_000 }
+            price = 75_000 + repair // call-out + on-site repair
+        }
+        return price + (input.isAfterHours ? (car ? 200_000 : 100_000) : 0)
+    }
+}
+
+public enum BranchLocator {
+    /// Road distance is usually ~30% longer than a straight line in the city.
+    // shortcut: straight line x 1.3, upgrade to MKDirections route distance once branch coordinates are exact
+    public static let roadFactor = 1.3
+
+    /// Nearest branch that has coordinates, with the estimated road distance in km.
+    public static func nearest(latitude: Double, longitude: Double, in branches: [ServiceBranch]) -> (branch: ServiceBranch, roadKM: Double)? {
+        branches.compactMap { branch -> (ServiceBranch, Double)? in
+            guard let lat = branch.latitude, let lon = branch.longitude else { return nil }
+            return (branch, straightLineKM(latitude, longitude, lat, lon) * roadFactor)
+        }.min { $0.1 < $1.1 }
+    }
+
+    /// Haversine great-circle distance.
+    public static func straightLineKM(_ lat1: Double, _ lon1: Double, _ lat2: Double, _ lon2: Double) -> Double {
+        let r = 6_371.0, dLat = (lat2 - lat1) * .pi / 180, dLon = (lon2 - lon1) * .pi / 180
+        let a = sin(dLat / 2) * sin(dLat / 2) + cos(lat1 * .pi / 180) * cos(lat2 * .pi / 180) * sin(dLon / 2) * sin(dLon / 2)
+        return 2 * r * asin(min(1, sqrt(a)))
     }
 }
 

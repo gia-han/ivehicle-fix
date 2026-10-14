@@ -9,6 +9,7 @@ struct BookingFlowView: View {
     @State private var day = Calendar.current.startOfDay(for: .now)
     @State private var slot: Date?
     @State private var booked: Booking?
+    @State private var sending = false
 
     private var days: [Date] { (0..<7).compactMap { Calendar.current.date(byAdding: .day, value: $0, to: Calendar.current.startOfDay(for: .now)) } }
     private var slots: [Date] { branch.map { BookingScheduler.slots(on: day, at: $0) } ?? [] }
@@ -17,7 +18,7 @@ struct BookingFlowView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 if let booked {
-                    ContentUnavailableView { Label { Text("Đã gửi yêu cầu đặt lịch").font(.title2.weight(.black)) } icon: { Image(systemName: "checkmark.seal.fill").foregroundStyle(IVColor.success).symbolEffect(.bounce, options: .nonRepeating, value: booked.id) } } description: { Text("Mã \(booked.code) · \(booked.startsAt.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened, locale: .vi)))\nBản demo cục bộ: lịch hẹn chưa được gửi tới chi nhánh.") }.transition(.scale(scale: 0.9).combined(with: .opacity))
+                    ContentUnavailableView { Label { Text("Đã gửi yêu cầu đặt lịch").font(.iv(.title2, .black)) } icon: { Image(systemName: "checkmark.seal.fill").foregroundStyle(IVColor.success).symbolEffect(.bounce, options: .nonRepeating, value: booked.id) } } description: { Text("Mã \(booked.code) · \(booked.startsAt.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened, locale: .vi)))\nBản demo cục bộ: lịch hẹn chưa được gửi tới chi nhánh.") }.transition(.scale(scale: 0.9).combined(with: .opacity))
                     BookingRow(booking: booked)
                 } else {
                     StepIndicator(step: step) { if $0 < step { step = $0 } }
@@ -36,11 +37,13 @@ struct BookingFlowView: View {
                 if booked != nil { Button("Xong") { dismiss() } }
                 else if step == 1 { Button("Tiếp tục") { step = 2 }.disabled(package == nil) }
                 else if step == 2 { Button("Tiếp tục") { step = 3 }.disabled(slot == nil) }
-                else { Button("Xác nhận đặt lịch") { confirm() } }
+                else { Button(sending ? "Đang gửi…" : "Xác nhận đặt lịch") { confirm() }.disabled(sending) }
             }.buttonStyle(.ivPrimary).padding().background(.bar)
         }
         .sensoryFeedback(.selection, trigger: [package?.id, branch?.id, slot.map { "\($0)" }])
         .sensoryFeedback(.success, trigger: booked?.id)
+        // Switching to a vehicle with a different price list invalidates the chosen package.
+        .onChange(of: store.selectedVehicle?.serviceClass) { _, newClass in if package?.serviceClass != newClass { package = nil; step = 1 } }
         .onChange(of: branch) { slot = nil }
         .onChange(of: day) { slot = nil }
     }
@@ -48,7 +51,8 @@ struct BookingFlowView: View {
     private var packageStep: some View {
         VStack(alignment: .leading, spacing: 12) {
             IVSectionHeader(title: "Chọn gói dịch vụ")
-            ForEach(store.packages) { item in
+            if let vehicle = store.selectedVehicle { Text("Bảng giá cho \(vehicle.serviceClass.title) · \(vehicle.manufacturer) \(vehicle.model)").font(.iv(.subheadline)).foregroundStyle(.secondary) }
+            ForEach(store.selectedVehicle.map(store.packages(for:)) ?? []) { item in
                 Button { package = item } label: { PackageCard(package: item, selected: package == item) }.buttonStyle(.plain)
             }
         }
@@ -60,8 +64,8 @@ struct BookingFlowView: View {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack { IVSectionHeader(title: "Phương tiện áp dụng"); Spacer(); VehicleSwitchMenu() }
                     HStack(spacing: 12) {
-                        Image(systemName: vehicle.vehicleType == .motorcycle ? "motorcycle.fill" : "car.side.fill").font(.title2).foregroundStyle(IVColor.primary).accessibilityHidden(true)
-                        VStack(alignment: .leading, spacing: 4) { Text("\(vehicle.manufacturer) \(vehicle.model)").font(.headline); HStack { PlateChip(plate: vehicle.plateNumber); Text("ODO: \(vehicle.odometer.formatted()) km").font(.subheadline).foregroundStyle(.secondary) } }
+                        Image(systemName: vehicle.vehicleType == .motorcycle ? "motorcycle.fill" : "car.side.fill").font(.iv(.title2)).foregroundStyle(IVColor.primary).accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 4) { Text("\(vehicle.manufacturer) \(vehicle.model)").font(.iv(.headline)); HStack { PlateChip(plate: vehicle.plateNumber); Text("ODO: \(vehicle.odometer.formatted()) km").font(.iv(.subheadline)).foregroundStyle(.secondary) } }
                     }
                 }.ivSurface()
             }
@@ -76,8 +80,8 @@ struct BookingFlowView: View {
                 ForEach(store.branches) { item in
                     Button { branch = item } label: {
                         HStack(alignment: .top, spacing: 12) {
-                            Image(systemName: branch == item ? "mappin.circle.fill" : "mappin.circle").font(.title2).foregroundStyle(IVColor.primary)
-                            VStack(alignment: .leading, spacing: 4) { Text(item.name).font(.headline); Text(item.address).font(.subheadline).foregroundStyle(.secondary); Text("Giờ mở: \(item.openingHour):00 – \(item.closingHour):00").font(.caption).foregroundStyle(.secondary) }
+                            Image(systemName: branch == item ? "mappin.circle.fill" : "mappin.circle").font(.iv(.title2)).foregroundStyle(IVColor.primary)
+                            VStack(alignment: .leading, spacing: 4) { Text(item.name).font(.iv(.headline)); Text(item.address).font(.iv(.subheadline)).foregroundStyle(.secondary); Text("Giờ mở: \(item.openingHour):00 – \(item.closingHour):00").font(.iv(.caption)).foregroundStyle(.secondary) }
                             Spacer(minLength: 0)
                         }.selectableCard(branch == item)
                     }.buttonStyle(.plain).accessibilityAddTraits(branch == item ? .isSelected : [])
@@ -90,15 +94,15 @@ struct BookingFlowView: View {
                         HStack(spacing: 8) {
                             ForEach(days, id: \.self) { date in
                                 Button { day = date } label: {
-                                    VStack(spacing: 2) { Text(Calendar.current.isDateInToday(date) ? "Hôm nay" : date.formatted(.dateTime.weekday(.abbreviated).locale(.vi))).font(.caption.weight(.semibold)); Text(date.formatted(.dateTime.day())).font(.title3.bold()) }.frame(width: 72, height: 60).selectableCard(day == date, padding: 0)
+                                    VStack(spacing: 2) { Text(Calendar.current.isDateInToday(date) ? "Hôm nay" : date.formatted(.dateTime.weekday(.abbreviated).locale(.vi))).font(.iv(.caption, .semibold)); Text(date.formatted(.dateTime.day())).font(.iv(.title3, .bold)) }.frame(width: 72, height: 60).selectableCard(day == date, padding: 0)
                                 }.buttonStyle(.plain).accessibilityAddTraits(day == date ? .isSelected : [])
                             }
                         }
                     }
-                    if slots.isEmpty { Text("Hết khung giờ trong ngày này. Vui lòng chọn ngày khác.").font(.subheadline).foregroundStyle(.secondary) }
+                    if slots.isEmpty { Text("Hết khung giờ trong ngày này. Vui lòng chọn ngày khác.").font(.iv(.subheadline)).foregroundStyle(.secondary) }
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 76))], spacing: 8) {
                         ForEach(slots, id: \.self) { time in
-                            Button { slot = time } label: { Text(time.formatted(Date.FormatStyle(date: .omitted, time: .shortened, locale: .vi))).font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 44).selectableCard(slot == time, padding: 0) }.buttonStyle(.plain).accessibilityAddTraits(slot == time ? .isSelected : [])
+                            Button { slot = time } label: { Text(time.formatted(Date.FormatStyle(date: .omitted, time: .shortened, locale: .vi))).font(.iv(.subheadline, .semibold)).frame(maxWidth: .infinity, minHeight: 44).selectableCard(slot == time, padding: 0) }.buttonStyle(.plain).accessibilityAddTraits(slot == time ? .isSelected : [])
                         }
                     }
                 }
@@ -115,15 +119,21 @@ struct BookingFlowView: View {
                 if let branch { LabeledContent("Chi nhánh", value: branch.name) }
                 if let slot { LabeledContent("Thời gian", value: slot.formatted(Date.FormatStyle(date: .complete, time: .shortened, locale: .vi))) }
                 Divider()
-                if let package { LabeledContent("Tạm tính (chưa VAT)") { Text(package.priceVND.formatted(.currency(code: "VND"))).font(.title3.bold()) } }
+                if let package { LabeledContent("Giá tham khảo") { Text(package.priceVND.formatted(.currency(code: "VND"))).font(.iv(.title3, .bold)) } }
             }.ivSurface()
-            Text("Giá cuối cùng do chi nhánh xác nhận sau khi kiểm tra xe.").font(.caption).foregroundStyle(.secondary)
+            Text("Giá cuối cùng do chi nhánh xác nhận sau khi kiểm tra xe.").font(.iv(.caption)).foregroundStyle(.secondary)
         }
     }
 
     private func confirm() {
         guard let vehicle = store.selectedVehicle, let package, let branch, let slot else { return }
-        withAnimation(.spring(duration: 0.35)) { booked = store.book(vehicleID: vehicle.id, package: package, branch: branch, startsAt: slot) }
+        Task {
+            sending = true; defer { sending = false }
+            await store.attempt {
+                let booking = try await store.book(vehicleID: vehicle.id, package: package, branch: branch, startsAt: slot)
+                withAnimation(.spring(duration: 0.35)) { booked = booking }
+            }
+        }
     }
 }
 
@@ -132,7 +142,7 @@ private struct StepIndicator: View {
     private let titles = ["Gói dịch vụ", "Thời gian & Trạm", "Xác nhận"]
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack { Text("Tiến trình đặt hẹn".uppercased()).font(.caption.weight(.bold)).foregroundStyle(IVColor.primary); Spacer(); Text("Bước \(step) / 3").font(.caption.weight(.semibold)).foregroundStyle(.secondary) }
+            HStack { Text("Tiến trình đặt hẹn".uppercased()).font(.iv(.caption, .bold)).foregroundStyle(IVColor.primary); Spacer(); Text("Bước \(step) / 3").font(.iv(.caption, .semibold)).foregroundStyle(.secondary) }
             HStack(alignment: .top, spacing: 0) {
                 ForEach(1...3, id: \.self) { index in
                     // Only finished steps are tappable; .disabled() would also dim the current step.
@@ -147,9 +157,9 @@ private struct StepIndicator: View {
         VStack(spacing: 6) {
             ZStack {
                 Circle().fill(index < step ? IVColor.primaryFill : index == step ? IVColor.accent : IVColor.surface).overlay { Circle().strokeBorder(IVColor.ink.opacity(index > step ? 0.3 : 1), lineWidth: 2) }
-                if index < step { Image(systemName: "checkmark").font(.headline).foregroundStyle(.white) } else { Text("\(index)").font(.headline).foregroundStyle(index == step ? IVColor.onAccent : .secondary) }
+                if index < step { Image(systemName: "checkmark").font(.iv(.headline)).foregroundStyle(.white) } else { Text("\(index)").font(.iv(.headline)).foregroundStyle(index == step ? IVColor.onAccent : .secondary) }
             }.frame(width: 40, height: 40)
-            Text(titles[index - 1]).font(.caption.weight(index == step ? .bold : .regular)).foregroundStyle(index > step ? .secondary : IVColor.ink).multilineTextAlignment(.center)
+            Text(titles[index - 1]).font(.iv(.caption, index == step ? .bold : .regular)).foregroundStyle(index > step ? .secondary : IVColor.ink).multilineTextAlignment(.center)
         }.frame(maxWidth: .infinity)
     }
 }
@@ -158,10 +168,10 @@ private struct PackageCard: View {
     let package: ServicePackage; let selected: Bool
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(package.title).font(.headline)
-            Text(package.detail).font(.subheadline).foregroundStyle(.secondary)
+            Text(package.title).font(.iv(.headline))
+            Text(package.detail).font(.iv(.subheadline)).foregroundStyle(.secondary)
             Divider()
-            HStack { Text("Tạm tính (chưa VAT)").font(.subheadline); Spacer(); Text(package.priceVND.formatted(.currency(code: "VND"))).font(.headline).foregroundStyle(IVColor.primary) }
+            HStack { Text("Giá tham khảo").font(.iv(.subheadline)); Spacer(); Text(package.priceVND.formatted(.currency(code: "VND"))).font(.iv(.headline)).foregroundStyle(IVColor.primary) }
         }.selectableCard(selected).accessibilityElement(children: .combine).accessibilityAddTraits(selected ? .isSelected : [])
     }
 }

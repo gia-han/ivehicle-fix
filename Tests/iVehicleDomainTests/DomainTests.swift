@@ -26,10 +26,46 @@ struct DomainTests {
         let tomorrow = try #require(calendar.date(byAdding: .day, value: 1, to: now))
         #expect(BookingScheduler.slots(on: tomorrow, at: branch, now: now, calendar: calendar).count == 10)
     }
+    @Test func afterHoursWindow() throws {
+        var calendar = Calendar(identifier: .gregorian); calendar.timeZone = try #require(TimeZone(identifier: "Asia/Ho_Chi_Minh"))
+        func at(_ hour: Int, _ minute: Int = 0) throws -> Bool { RescuePricingEngine.isAfterHours(try #require(calendar.date(from: DateComponents(year: 2026, month: 10, day: 14, hour: hour, minute: minute))), calendar: calendar) }
+        #expect(try at(22) && at(23, 59) && at(0) && at(5, 59))
+        #expect(try !at(6) && !at(12) && !at(21, 59))
+    }
+    @Test func serviceClassFollowsVehicle() {
+        func vehicle(_ type: VehicleType, _ propulsion: PropulsionType = .gasoline, _ segment: CarSegment? = nil) -> Vehicle { Vehicle(ownerID: UUID(), plateNumber: "X", manufacturer: "X", model: "X", modelYear: 2024, vehicleType: type, propulsionType: propulsion, odometer: 0, carSegment: segment) }
+        #expect(vehicle(.car).serviceClass == .carAB) // no segment saved yet
+        #expect(vehicle(.car, .gasoline, .cd).serviceClass == .carCD)
+        #expect(vehicle(.car, .electric, .suv).serviceClass == .carSUV)
+        #expect(vehicle(.motorcycle).serviceClass == .motorbike)
+        #expect(vehicle(.motorcycle, .electric).serviceClass == .electricMotorbike)
+        #expect(vehicle(.electric).serviceClass == .electricMotorbike)
+    }
+    @Test func nearestBranchAndTowDistance() throws {
+        let q10 = ServiceBranch(id: "q10", name: "Q10", address: "", openingHour: 8, closingHour: 18, latitude: 10.7726, longitude: 106.6680)
+        let q7 = ServiceBranch(id: "q7", name: "Q7", address: "", openingHour: 8, closingHour: 18, latitude: 10.7340, longitude: 106.7215)
+        let noCoordinates = ServiceBranch(id: "x", name: "X", address: "", openingHour: 8, closingHour: 18)
+        // Bến Thành market: ~3.3 km straight to the Q10 point, ~5 km to Q7.
+        let found = try #require(BranchLocator.nearest(latitude: 10.7725, longitude: 106.6980, in: [q7, noCoordinates, q10]))
+        #expect(found.branch.id == "q10")
+        #expect(abs(found.roadKM - 3.28 * BranchLocator.roadFactor) < 0.1)
+        #expect(BranchLocator.nearest(latitude: 10.77, longitude: 106.69, in: [noCoordinates]) == nil)
+        #expect(abs(BranchLocator.straightLineKM(10.7340, 106.7215, 10.7340, 106.7215)) < 0.001)
+    }
     @Test func rescuePricingByVehicleType() {
         func price(_ type: VehicleType) -> Decimal { RescuePricingEngine.estimate(.init(distanceKM: 10, vehicleType: type, problem: .battery, isAfterHours: false)) }
         #expect(price(.motorcycle) < price(.car))
     }
-    @Test func rescuePricing() { #expect(RescuePricingEngine.estimate(.init(distanceKM: 10, vehicleType: .car, problem: .towing, isAfterHours: false)) == 700_000) }
+    @Test func rescuePricing() {
+        func price(_ km: Decimal, _ type: VehicleType, _ problem: RescueProblem, night: Bool = false) -> Decimal { RescuePricingEngine.estimate(.init(distanceKM: km, vehicleType: type, problem: problem, isAfterHours: night)) }
+        #expect(price(10, .car, .towing) == 550_000)            // first 10 km included
+        #expect(price(14, .car, .accident) == 650_000)          // + 25.000 đ/km after that
+        #expect(price(3, .motorcycle, .towing) == 175_000)      // first 5 km included
+        #expect(price(15, .electric, .evDepleted) == 325_000)   // + 15.000 đ/km
+        #expect(price(40, .car, .flatTire) == 250_000)          // on-site: distance not charged
+        #expect(price(0, .motorcycle, .flatTire) == 150_000)    // 75.000 call-out + 75.000 repair
+        #expect(price(0, .car, .battery, night: true) == 400_000)
+        #expect(price(-5, .car, .towing) == 550_000)
+    }
     @Test func ocrMapping() { let value = VehicleRegistrationParser.parse("HONDA 51A-123.45 1HGCM82633A004352"); #expect(value.plateNumber == "51A-123.45"); #expect(value.vin == "1HGCM82633A004352"); #expect(value.manufacturer == "Honda") }
 }

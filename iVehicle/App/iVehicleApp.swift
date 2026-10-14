@@ -2,10 +2,11 @@ import SwiftUI
 
 @main
 struct iVehicleApp: App {
-    @State private var store = AppStore(storeURL: AppStore.defaultURL)
+    @State private var store = AppStore(storeURL: AppStore.defaultURL, api: APIConfig.baseURL.map { APIClient(baseURL: $0) }, keychain: KeychainTokenStore())
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
+        IVFont.register()
         #if DEBUG
         print("[iVehicle] App initialized")
         #endif

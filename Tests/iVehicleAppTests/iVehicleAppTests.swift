@@ -6,12 +6,12 @@ import iVehicleDomain
 @Suite("iVehicle app")
 @MainActor
 struct iVehicleAppTests {
-    @Test func approvingProposalRecordsActivity() throws {
+    @Test func approvingProposalRecordsActivity() async throws {
         let store = AppStore()
         let proposal = try #require(store.proposals.first)
         let activityCount = store.activities.count
 
-        store.decide(proposal.id, .approved)
+        try await store.decide(proposal.id, .approved)
 
         #expect(store.proposals.first?.decision == .approved)
         #expect(store.activities.count == activityCount + 1)
@@ -19,27 +19,27 @@ struct iVehicleAppTests {
         #expect(store.activities.first?.title == "Đã phê duyệt")
     }
 
-    @Test func bookingIsListedAndLogged() throws {
+    @Test func bookingIsListedAndLogged() async throws {
         let store = AppStore()
         let vehicle = try #require(store.selectedVehicle)
         let package = try #require(store.packages.first), branch = try #require(store.branches.first)
         let past = Date.now.addingTimeInterval(-3_600), soon = Date.now.addingTimeInterval(86_400), later = Date.now.addingTimeInterval(172_800)
 
-        store.book(vehicleID: vehicle.id, package: package, branch: branch, startsAt: later)
-        let next = store.book(vehicleID: vehicle.id, package: package, branch: branch, startsAt: soon)
-        store.book(vehicleID: vehicle.id, package: package, branch: branch, startsAt: past)
+        try await store.book(vehicleID: vehicle.id, package: package, branch: branch, startsAt: later)
+        let next = try await store.book(vehicleID: vehicle.id, package: package, branch: branch, startsAt: soon)
+        try await store.book(vehicleID: vehicle.id, package: package, branch: branch, startsAt: past)
 
         #expect(store.bookings.count == 3)
         #expect(store.nextBooking?.id == next.id)
         #expect(store.activities.first?.title.hasPrefix("Đã đặt lịch IV-") == true)
     }
 
-    @Test func savedDataSurvivesRelaunch() throws {
+    @Test func savedDataSurvivesRelaunch() async throws {
         let url = FileManager.default.temporaryDirectory.appending(path: "ivehicle-\(UUID().uuidString)/store.json")
         defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
         let store = AppStore(storeURL: url)
         let proposal = try #require(store.proposals.first)
-        store.decide(proposal.id, .approved)
+        try await store.decide(proposal.id, .approved)
         try store.save()
 
         let reopened = AppStore(storeURL: url)
@@ -65,13 +65,13 @@ struct iVehicleAppTests {
         #expect(try String(contentsOf: folder.appending(path: backups[0]), encoding: .utf8) == "not json")
     }
 
-    @Test func newMaintenanceReplacesOlderRecordOfSameItem() throws {
+    @Test func newMaintenanceReplacesOlderRecordOfSameItem() async throws {
         let store = AppStore()
         let vehicle = try #require(store.selectedVehicle)
         let old = try #require(store.maintenance.first)
         let expenseCount = store.expenses.count
 
-        store.addMaintenance(MaintenanceRecord(vehicleID: vehicle.id, title: "dầu động cơ ", performedAt: .now, odometer: 29_000, intervalDays: 180, intervalKilometres: 5_000, costVND: 900_000))
+        try await store.addMaintenance(MaintenanceRecord(vehicleID: vehicle.id, title: "dầu động cơ ", performedAt: .now, odometer: 29_000, intervalDays: 180, intervalKilometres: 5_000, costVND: 900_000))
 
         let current = store.currentMaintenance(for: vehicle.id)
         #expect(current.count == 1)
@@ -81,41 +81,52 @@ struct iVehicleAppTests {
         #expect(store.currentMaintenance(for: UUID()).isEmpty)
     }
 
-    @Test func odometerOnlyMovesForward() throws {
+    @Test func odometerOnlyMovesForward() async throws {
         let store = AppStore()
         let vehicle = try #require(store.selectedVehicle)
 
-        #expect(store.updateOdometer(vehicle.id, to: vehicle.odometer - 1) == false)
-        #expect(store.updateOdometer(vehicle.id, to: vehicle.odometer + 120))
+        await #expect(throws: AppError.self) { try await store.updateOdometer(vehicle.id, to: vehicle.odometer - 1) }
+        try await store.updateOdometer(vehicle.id, to: vehicle.odometer + 120)
         #expect(store.selectedVehicle?.odometer == vehicle.odometer + 120)
     }
 
-    @Test func decidingUnknownProposalChangesNothing() {
+    @Test func everyVehicleClassHasItsOwnPriceList() throws {
+        let store = AppStore()
+        #expect(Set(store.packages.map(\.id)).count == store.packages.count)
+        for serviceClass in ServiceClass.allCases { #expect(store.packages.contains { $0.serviceClass == serviceClass }, "\(serviceClass)") }
+        let car = try #require(store.selectedVehicle)
+        #expect(store.packages(for: car).allSatisfy { $0.serviceClass == .carAB })
+        var suv = car; suv.carSegment = .suv
+        let five = { (list: [ServicePackage]) in list.first { $0.id.hasSuffix("-5k") }?.priceVND ?? 0 }
+        #expect(five(store.packages(for: suv)) > five(store.packages(for: car)))
+    }
+
+    @Test func decidingUnknownProposalChangesNothing() async throws {
         let store = AppStore()
         let activityCount = store.activities.count
 
-        store.decide(UUID(), .declined)
+        try await store.decide(UUID(), .declined)
 
         #expect(store.proposals.allSatisfy { $0.decision == .pending })
         #expect(store.activities.count == activityCount)
     }
 
-    @Test func addVehicleSelectsIt() {
+    @Test func addVehicleSelectsIt() async throws {
         let store = AppStore()
         let bike = Vehicle(ownerID: UUID(), plateNumber: "59X1-234.56", manufacturer: "Honda", model: "Vision", modelYear: 2024, vehicleType: .motorcycle, propulsionType: .gasoline, odometer: 1_200)
 
-        store.addVehicle(bike)
+        try await store.addVehicle(bike)
 
         #expect(store.vehicles.count == 2)
         #expect(store.selectedVehicle?.id == bike.id)
     }
 
-    @Test func setPrimaryKeepsExactlyOnePrimary() {
+    @Test func setPrimaryKeepsExactlyOnePrimary() async throws {
         let store = AppStore()
         let bike = Vehicle(ownerID: UUID(), plateNumber: "59X1-234.56", manufacturer: "Honda", model: "Vision", modelYear: 2024, vehicleType: .motorcycle, propulsionType: .gasoline, odometer: 1_200)
-        store.addVehicle(bike)
+        try await store.addVehicle(bike)
 
-        store.setPrimary(bike.id)
+        try await store.setPrimary(bike.id)
 
         #expect(store.vehicles.filter(\.isPrimary).map(\.id) == [bike.id])
         #expect(store.selectedVehicle?.id == bike.id)

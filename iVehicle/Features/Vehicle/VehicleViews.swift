@@ -14,12 +14,12 @@ struct VehicleListView: View {
                 } label: {
                     HStack(spacing: 14) {
                         Image(systemName: vehicle.vehicleType == .motorcycle ? "motorcycle.fill" : "car.side.fill")
-                            .font(.title2)
+                            .font(.iv(.title2))
                             .foregroundStyle(IVColor.primary)
                             .frame(width: 44)
                         VStack(alignment: .leading) {
                             HStack {
-                                Text("\(vehicle.manufacturer) \(vehicle.model)").font(.headline)
+                                Text("\(vehicle.manufacturer) \(vehicle.model)").font(.iv(.headline))
                                 if vehicle.isPrimary {
                                     Image(systemName: "star.fill")
                                         .foregroundStyle(.yellow)
@@ -27,13 +27,13 @@ struct VehicleListView: View {
                                 }
                             }
                             Text("\(vehicle.plateNumber) · \(String(vehicle.modelYear)) · \(vehicle.odometer.formatted()) km")
-                                .font(.subheadline)
+                                .font(.iv(.subheadline))
                                 .foregroundStyle(.secondary)
                         }
                     }
                 }
                 .swipeActions {
-                    Button("Xe chính") { store.setPrimary(vehicle.id) }
+                    Button("Xe chính") { Task { await store.attempt { try await store.setPrimary(vehicle.id) } } }
                         .tint(IVColor.primary)
                 }
             }
@@ -60,11 +60,12 @@ struct AddVehicleView: View {
     @State private var odometer = 0
     @State private var type = VehicleType.car
     @State private var propulsion = PropulsionType.gasoline
+    @State private var segment = CarSegment.ab
     @State private var isScanning = false
     @State private var error: String?
-    var body: some View { Form { Section("Quét đăng ký xe") { PhotosPicker(selection: $photo, matching: .images) { Label("Chọn ảnh đăng ký", systemImage: "doc.viewfinder") }.disabled(isScanning).onChange(of: photo) { _, item in Task { await recognize(item) } }; if isScanning { ProgressView("Đang nhận dạng...") }; Text("OCR chỉ điền nháp. Hãy kiểm tra và xác nhận trước khi lưu.").font(.caption).foregroundStyle(.secondary); if let error { Text(error).foregroundStyle(IVColor.sosText) } }
-        Section("Thông tin đã kiểm tra") { TextField("Biển số", text: $plate).textInputAutocapitalization(.characters); TextField("VIN / số khung", text: $vin).textInputAutocapitalization(.characters); TextField("Hãng", text: $manufacturer); TextField("Mẫu xe", text: $model); Stepper("Năm: \(String(year))", value: $year, in: 1980...Calendar.current.component(.year, from: .now) + 1); TextField("ODO (km)", value: $odometer, format: .number).keyboardType(.numberPad); Picker("Loại xe", selection: $type) { ForEach(VehicleType.allCases, id: \.self) { Text($0.rawValue).tag($0) } }; Picker("Động lực", selection: $propulsion) { ForEach(PropulsionType.allCases, id: \.self) { Text($0.rawValue).tag($0) } } }
-    }.navigationTitle("Thêm phương tiện").navigationBarTitleDisplayMode(.inline).toolbar { ToolbarItem(placement: .cancellationAction) { Button("Hủy") { dismiss() } }; ToolbarItem(placement: .confirmationAction) { Button("Xác nhận") { store.addVehicle(.init(ownerID: store.vehicles.first?.ownerID ?? UUID(), plateNumber: plate, vin: vin, manufacturer: manufacturer, model: model, modelYear: year, vehicleType: type, propulsionType: propulsion, odometer: odometer)); dismiss() }.disabled(plate.trimmingCharacters(in: .whitespaces).isEmpty || manufacturer.isEmpty || model.isEmpty) } } }
+    var body: some View { Form { Section("Quét đăng ký xe") { PhotosPicker(selection: $photo, matching: .images) { Label("Chọn ảnh đăng ký", systemImage: "doc.viewfinder") }.disabled(isScanning).onChange(of: photo) { _, item in Task { await recognize(item) } }; if isScanning { ProgressView("Đang nhận dạng...") }; Text("OCR chỉ điền nháp. Hãy kiểm tra và xác nhận trước khi lưu.").font(.iv(.caption)).foregroundStyle(.secondary); if let error { Text(error).foregroundStyle(IVColor.sosText) } }
+        Section("Thông tin đã kiểm tra") { TextField("Biển số", text: $plate).textInputAutocapitalization(.characters); TextField("VIN / số khung", text: $vin).textInputAutocapitalization(.characters); TextField("Hãng", text: $manufacturer); TextField("Mẫu xe", text: $model); Stepper("Năm: \(String(year))", value: $year, in: 1980...Calendar.current.component(.year, from: .now) + 1); LabeledContent("ODO (km)") { TextField("ODO (km)", value: $odometer, format: .number).keyboardType(.numberPad).multilineTextAlignment(.trailing) }; Picker("Loại xe", selection: $type) { ForEach(VehicleType.allCases, id: \.self) { Text($0.rawValue).tag($0) } }; Picker("Động lực", selection: $propulsion) { ForEach(PropulsionType.allCases, id: \.self) { Text($0.rawValue).tag($0) } }; if type == .car { Picker("Phân khúc", selection: $segment) { ForEach(CarSegment.allCases, id: \.self) { Text($0.rawValue).tag($0) } } } }
+    }.navigationTitle("Thêm phương tiện").navigationBarTitleDisplayMode(.inline).toolbar { ToolbarItem(placement: .cancellationAction) { Button("Hủy") { dismiss() } }; ToolbarItem(placement: .confirmationAction) { Button("Xác nhận") { let vehicle = Vehicle(ownerID: store.vehicles.first?.ownerID ?? UUID(), plateNumber: plate, vin: vin, manufacturer: manufacturer, model: model, modelYear: year, vehicleType: type, propulsionType: propulsion, odometer: odometer, carSegment: type == .car ? segment : nil); Task { if await store.attempt({ try await store.addVehicle(vehicle) }) { dismiss() } } }.disabled(plate.trimmingCharacters(in: .whitespaces).isEmpty || manufacturer.isEmpty || model.isEmpty) } } }
     private func recognize(_ item: PhotosPickerItem?) async { guard let item else { return }; error = nil; isScanning = true; defer { isScanning = false }
         do {
             guard let data = try await item.loadTransferable(type: Data.self) else { throw CocoaError(.fileReadCorruptFile) }
@@ -86,10 +87,10 @@ struct VehicleDetailView: View {
     var body: some View {
         if let vehicle = store.vehicles.first(where: { $0.id == vehicleID }) {
             List {
-                Section { LabeledContent("Biển số", value: vehicle.plateNumber); LabeledContent("VIN", value: vehicle.vin.isEmpty ? "Chưa cập nhật" : vehicle.vin); LabeledContent("ODO", value: "\(vehicle.odometer.formatted()) km"); LabeledContent("Động lực", value: vehicle.propulsionType.rawValue) } header: { Text("Tổng quan") }
+                Section { LabeledContent("Biển số", value: vehicle.plateNumber); LabeledContent("VIN", value: vehicle.vin.isEmpty ? "Chưa cập nhật" : vehicle.vin); LabeledContent("ODO", value: "\(vehicle.odometer.formatted()) km"); LabeledContent("Động lực", value: vehicle.propulsionType.rawValue); LabeledContent("Bảng giá dịch vụ", value: vehicle.serviceClass.title) } header: { Text("Tổng quan") }
                 Section {
                     HStack { TextField("ODO mới (km)", value: $newOdometer, format: .number).keyboardType(.numberPad); Button("Cập nhật") { update(vehicle) }.buttonStyle(.bordered).disabled(newOdometer == nil) }
-                    if let odometerError { Text(odometerError).font(.footnote).foregroundStyle(IVColor.sosText) }
+                    if let odometerError { Text(odometerError).font(.iv(.footnote)).foregroundStyle(IVColor.sosText) }
                 } header: { Text("Cập nhật ODO") } footer: { Text("Lịch bảo dưỡng theo km được tính lại từ số này.") }
                 Section("Hồ sơ") { NavigationLink("Bảo dưỡng") { MaintenanceView(vehicleID: vehicleID) }; NavigationLink("Sửa chữa & báo giá") { RepairView(vehicleID: vehicleID) }; NavigationLink("Chi phí") { ExpenseView(vehicleID: vehicleID) }; NavigationLink("Tài liệu") { IVEmptyState(icon: "doc.text", title: "Chưa có tài liệu", detail: "Thêm bảo hiểm, đăng kiểm hoặc hóa đơn.") }; NavigationLink("AI Insights") { AIAssistantView() } }
                 // Rescue pricing uses the selected vehicle, so select this one first.
@@ -100,7 +101,9 @@ struct VehicleDetailView: View {
 
     private func update(_ vehicle: Vehicle) {
         guard let newOdometer else { return }
-        if store.updateOdometer(vehicleID, to: newOdometer) { self.newOdometer = nil; odometerError = nil }
-        else { odometerError = "ODO mới không được nhỏ hơn \(vehicle.odometer.formatted()) km." }
+        Task {
+            do { try await store.updateOdometer(vehicleID, to: newOdometer); self.newOdometer = nil; odometerError = nil }
+            catch { odometerError = error.localizedDescription }
+        }
     }
 }

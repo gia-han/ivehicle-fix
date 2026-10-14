@@ -12,9 +12,9 @@ struct MaintenanceView: View {
             if records.isEmpty { IVEmptyState(icon: "wrench", title: "Chưa có bảo dưỡng", detail: "Thêm lịch sử để tính kỳ tiếp theo.") }
             ForEach(records) { record in
                 VStack(alignment: .leading, spacing: 8) {
-                    HStack { Text(record.title).font(.headline); Spacer(); Text(record.costVND.formatted(.currency(code: "VND"))).font(.subheadline) }
+                    HStack { Text(record.title).font(.iv(.headline)); Spacer(); Text(record.costVND.formatted(.currency(code: "VND"))).font(.iv(.subheadline)) }
                     Text("Thực hiện: \(record.performedAt.formatted(Date.FormatStyle(date: .abbreviated, time: .omitted, locale: .vi))) · \(record.odometer.formatted()) km").foregroundStyle(.secondary)
-                    if !current.contains(record.id) { Text("Đã có lần bảo dưỡng mới hơn").font(.caption).foregroundStyle(.secondary) }
+                    if !current.contains(record.id) { Text("Đã có lần bảo dưỡng mới hơn").font(.iv(.caption)).foregroundStyle(.secondary) }
                     else if let vehicle = store.vehicles.first(where: { $0.id == record.vehicleID }) {
                         let due = MaintenanceScheduler.calculate(record: record, currentOdometer: vehicle.odometer)
                         Text(due.isOverdue ? "Quá hạn" : "Còn \(due.remainingDays) ngày / \(due.remainingKilometres.formatted()) km").foregroundStyle(due.isOverdue ? IVColor.sosText : IVColor.success)
@@ -55,8 +55,8 @@ struct AddMaintenanceView: View {
             ToolbarItem(placement: .cancellationAction) { Button("Hủy") { dismiss() } }
             ToolbarItem(placement: .confirmationAction) {
                 Button("Lưu") {
-                    store.addMaintenance(MaintenanceRecord(vehicleID: vehicleID, title: title.trimmingCharacters(in: .whitespaces), performedAt: performedAt, odometer: odometer ?? 0, intervalDays: intervalDays, intervalKilometres: intervalKilometres, costVND: max(0, cost ?? 0)))
-                    dismiss()
+                    let record = MaintenanceRecord(vehicleID: vehicleID, title: title.trimmingCharacters(in: .whitespaces), performedAt: performedAt, odometer: odometer ?? 0, intervalDays: intervalDays, intervalKilometres: intervalKilometres, costVND: max(0, cost ?? 0))
+                    Task { if await store.attempt({ try await store.addMaintenance(record) }) { dismiss() } }
                 }.disabled(title.trimmingCharacters(in: .whitespaces).isEmpty || (odometer ?? 0) <= 0)
             }
         }

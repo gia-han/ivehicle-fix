@@ -13,7 +13,7 @@ let due = MaintenanceScheduler.calculate(record: record, currentOdometer: 12_000
 require(due.remainingDays == 31 && due.remainingKilometres == 3_000, "maintenance scheduling")
 let proposal = RepairProposal(vehicleID: UUID(), component: "Brake", condition: "Worn", severity: .attention, recommendation: "Replace", lines: [.init(title: "Part", kind: .part, unitPriceVND: 1_200_000), .init(title: "Labor", kind: .labor, unitPriceVND: 300_000)])
 require(proposal.total == 1_500_000, "repair total")
-require(RescuePricingEngine.estimate(.init(distanceKM: 10, vehicleType: .car, problem: .towing, isAfterHours: false)) == 700_000, "rescue pricing")
+require(RescuePricingEngine.estimate(.init(distanceKM: 10, vehicleType: .car, problem: .towing, isAfterHours: false)) == 550_000, "rescue pricing")
 let parsed = VehicleRegistrationParser.parse("HONDA 51A-123.45 1HGCM82633A004352")
 require(parsed.plateNumber == "51A-123.45" && parsed.vin == "1HGCM82633A004352" && parsed.manufacturer == "Honda", "OCR mapping")
 print("PASS: 4 domain verification scenarios")

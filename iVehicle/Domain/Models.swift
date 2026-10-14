@@ -8,15 +8,32 @@ public enum ServiceStatus: String, Codable, CaseIterable, Sendable {
 }
 public enum Severity: String, Codable, CaseIterable, Sendable { case good = "Tốt", monitor = "Theo dõi", attention = "Cần chú ý", critical = "Khẩn cấp" }
 
+public enum CarSegment: String, Codable, CaseIterable, Sendable { case ab = "Hạng A–B", cd = "Hạng C–D", suv = "SUV & xe sang" }
+
+/// Which price list applies to a vehicle.
+public enum ServiceClass: String, Codable, CaseIterable, Sendable {
+    case motorbike, electricMotorbike, carAB, carCD, carSUV
+    public var title: String { switch self { case .motorbike: "Xe máy xăng"; case .electricMotorbike: "Xe máy điện"; case .carAB: "Ô tô hạng A–B"; case .carCD: "Ô tô hạng C–D"; case .carSUV: "SUV & xe sang" } }
+}
+
 public struct Vehicle: Identifiable, Codable, Hashable, Sendable {
     public var id: UUID; public var ownerID: UUID; public var plateNumber: String; public var vin: String
     public var manufacturer: String; public var model: String; public var modelYear: Int; public var vehicleType: VehicleType
     public var propulsionType: PropulsionType; public var registrationDate: Date?; public var registrationExpiry: Date?
     public var insuranceExpiry: Date?; public var odometer: Int; public var imageName: String?; public var isPrimary: Bool
     public var createdAt: Date; public var updatedAt: Date
+    /// Cars only; optional so vehicles saved before it existed still decode (treated as A–B).
+    public var carSegment: CarSegment?
+    public var serviceClass: ServiceClass {
+        switch vehicleType {
+        case .car: switch carSegment ?? .ab { case .ab: .carAB; case .cd: .carCD; case .suv: .carSUV }
+        case .motorcycle: propulsionType == .electric ? .electricMotorbike : .motorbike
+        case .electric: .electricMotorbike // VehicleType.electric is an electric two-wheeler
+        }
+    }
 
-    public init(id: UUID = UUID(), ownerID: UUID, plateNumber: String, vin: String = "", manufacturer: String, model: String, modelYear: Int, vehicleType: VehicleType, propulsionType: PropulsionType, registrationDate: Date? = nil, registrationExpiry: Date? = nil, insuranceExpiry: Date? = nil, odometer: Int, imageName: String? = nil, isPrimary: Bool = false, createdAt: Date = .now, updatedAt: Date = .now) {
-        self.id = id; self.ownerID = ownerID; self.plateNumber = plateNumber; self.vin = vin; self.manufacturer = manufacturer; self.model = model; self.modelYear = modelYear; self.vehicleType = vehicleType; self.propulsionType = propulsionType; self.registrationDate = registrationDate; self.registrationExpiry = registrationExpiry; self.insuranceExpiry = insuranceExpiry; self.odometer = odometer; self.imageName = imageName; self.isPrimary = isPrimary; self.createdAt = createdAt; self.updatedAt = updatedAt
+    public init(id: UUID = UUID(), ownerID: UUID, plateNumber: String, vin: String = "", manufacturer: String, model: String, modelYear: Int, vehicleType: VehicleType, propulsionType: PropulsionType, registrationDate: Date? = nil, registrationExpiry: Date? = nil, insuranceExpiry: Date? = nil, odometer: Int, imageName: String? = nil, isPrimary: Bool = false, createdAt: Date = .now, updatedAt: Date = .now, carSegment: CarSegment? = nil) {
+        self.id = id; self.ownerID = ownerID; self.plateNumber = plateNumber; self.vin = vin; self.manufacturer = manufacturer; self.model = model; self.modelYear = modelYear; self.vehicleType = vehicleType; self.propulsionType = propulsionType; self.registrationDate = registrationDate; self.registrationExpiry = registrationExpiry; self.insuranceExpiry = insuranceExpiry; self.odometer = odometer; self.imageName = imageName; self.isPrimary = isPrimary; self.createdAt = createdAt; self.updatedAt = updatedAt; self.carSegment = carSegment
     }
 }
 
@@ -51,6 +68,9 @@ public struct RescuePriceInput: Sendable { public var distanceKM: Decimal; publi
 public struct ActivityEvent: Identifiable, Codable, Hashable, Sendable { public enum Kind: String, Codable, CaseIterable, Sendable { case maintenance, repair, rescue, payment, ai }; public var id = UUID(); public var vehicleID: UUID; public var kind: Kind; public var title: String; public var detail: String; public var occurredAt: Date; public init(vehicleID: UUID, kind: Kind, title: String, detail: String, occurredAt: Date = .now) { self.vehicleID = vehicleID; self.kind = kind; self.title = title; self.detail = detail; self.occurredAt = occurredAt } }
 
 
-public struct ServicePackage: Identifiable, Codable, Hashable, Sendable { public var id: String; public var title: String; public var detail: String; public var priceVND: Decimal; public init(id: String, title: String, detail: String, priceVND: Decimal) { self.id = id; self.title = title; self.detail = detail; self.priceVND = priceVND } }
-public struct ServiceBranch: Identifiable, Codable, Hashable, Sendable { public var id: String; public var name: String; public var address: String; public var openingHour: Int; public var closingHour: Int; public init(id: String, name: String, address: String, openingHour: Int, closingHour: Int) { self.id = id; self.name = name; self.address = address; self.openingHour = openingHour; self.closingHour = closingHour } }
-public struct Booking: Identifiable, Codable, Hashable, Sendable { public var id = UUID(); public var code: String; public var vehicleID: UUID; public var package: ServicePackage; public var branch: ServiceBranch; public var startsAt: Date; public init(code: String, vehicleID: UUID, package: ServicePackage, branch: ServiceBranch, startsAt: Date) { self.code = code; self.vehicleID = vehicleID; self.package = package; self.branch = branch; self.startsAt = startsAt } }
+/// `serviceClass` is optional so bookings saved before it existed still decode.
+public struct ServicePackage: Identifiable, Codable, Hashable, Sendable { public var id: String; public var title: String; public var detail: String; public var priceVND: Decimal; public var serviceClass: ServiceClass?; public init(id: String, title: String, detail: String, priceVND: Decimal, serviceClass: ServiceClass? = nil) { self.id = id; self.title = title; self.detail = detail; self.priceVND = priceVND; self.serviceClass = serviceClass } }
+/// Coordinates are optional so bookings saved before they existed still decode.
+public struct ServiceBranch: Identifiable, Codable, Hashable, Sendable { public var id: String; public var name: String; public var address: String; public var openingHour: Int; public var closingHour: Int; public var latitude: Double?; public var longitude: Double?; public init(id: String, name: String, address: String, openingHour: Int, closingHour: Int, latitude: Double? = nil, longitude: Double? = nil) { self.id = id; self.name = name; self.address = address; self.openingHour = openingHour; self.closingHour = closingHour; self.latitude = latitude; self.longitude = longitude } }
+/// `status` comes from the server ("requested", "confirmed", "cancelled", "completed"); nil for offline demo bookings.
+public struct Booking: Identifiable, Codable, Hashable, Sendable { public var id = UUID(); public var status: String?; public var code: String; public var vehicleID: UUID; public var package: ServicePackage; public var branch: ServiceBranch; public var startsAt: Date; public init(code: String, vehicleID: UUID, package: ServicePackage, branch: ServiceBranch, startsAt: Date) { self.code = code; self.vehicleID = vehicleID; self.package = package; self.branch = branch; self.startsAt = startsAt } }
