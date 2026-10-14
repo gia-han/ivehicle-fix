@@ -62,6 +62,12 @@ struct APISyncTests {
         #expect(store.nextBooking?.package.id == "motorbike-oil")
         #expect(store.nextBooking?.branch.name == "iVehicle Quận 10")
         #expect(StubServer.requests.last?.value(forHTTPHeaderField: "Authorization") == "Bearer t0k3n")
+
+        StubServer.requests = []
+        async let first: Void = store.refresh()
+        async let second: Void = store.refresh()
+        _ = await (first, second)
+        #expect(StubServer.requests.filter { $0.url?.path() == "/me" }.count == 1) // overlapping refreshes don't double the load
     }
 
     @Test func serverErrorsSurfaceInVietnamese() async throws {
@@ -71,6 +77,22 @@ struct APISyncTests {
         #expect(ok == false)
         #expect(store.errorMessage == "Không tìm thấy")
         #expect(store.session == .signedOut)
+    }
+
+    @Test func deletingAccountSignsOutAndClearsData() async throws {
+        StubServer.routes = [
+            "POST /auth/dev": (200, #"{"token":"t0k3n","user":{"id":"8f1d6a2e-2222-4c4c-9a9a-000000000002","email":"an@example.com","displayName":"","role":"customer"}}"#),
+            "GET /me": (200, #"{"id":"8f1d6a2e-2222-4c4c-9a9a-000000000002","email":"an@example.com","displayName":"","role":"customer"}"#),
+            "PATCH /me": (200, #"{"id":"8f1d6a2e-2222-4c4c-9a9a-000000000002","email":"an@example.com","displayName":"An","role":"customer"}"#),
+            "GET /vehicles": (200, "[]"), "GET /bookings": (200, "[]"), "DELETE /me": (204, ""),
+        ]
+        let store = makeStore()
+        try await store.signIn(email: "an@example.com")
+        try await store.updateDisplayName(" An ")
+        #expect(store.account?.displayName == "An")
+        try await store.deleteAccount()
+        #expect(store.session == .signedOut && store.account == nil)
+        #expect(StubServer.requests.last?.httpMethod == "DELETE")
     }
 
     @Test func serverDownGivesActionableMessage() async throws {

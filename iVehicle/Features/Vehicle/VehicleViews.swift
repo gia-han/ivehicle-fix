@@ -83,16 +83,32 @@ struct VehicleDetailView: View {
     let vehicleID: UUID; @Binding var rescuePresented: Bool
     @State private var newOdometer: Int?
     @State private var odometerError: String?
+    @State private var confirmDelete = false
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         if let vehicle = store.vehicles.first(where: { $0.id == vehicleID }) {
             List {
-                Section { LabeledContent("Biển số", value: vehicle.plateNumber); LabeledContent("VIN", value: vehicle.vin.isEmpty ? "Chưa cập nhật" : vehicle.vin); LabeledContent("ODO", value: "\(vehicle.odometer.formatted()) km"); LabeledContent("Động lực", value: vehicle.propulsionType.rawValue); LabeledContent("Bảng giá dịch vụ", value: vehicle.serviceClass.title) } header: { Text("Tổng quan") }
+                Section { LabeledContent("Biển số", value: vehicle.plateNumber); LabeledContent("VIN", value: vehicle.vin.isEmpty ? "Chưa cập nhật" : vehicle.vin); LabeledContent("ODO", value: "\(vehicle.odometer.formatted()) km"); LabeledContent("Động lực", value: vehicle.propulsionType.rawValue) } header: { Text("Tổng quan") }
                 Section {
                     HStack { TextField("ODO mới (km)", value: $newOdometer, format: .number).keyboardType(.numberPad); Button("Cập nhật") { update(vehicle) }.buttonStyle(.bordered).disabled(newOdometer == nil) }
                     if let odometerError { Text(odometerError).font(.iv(.footnote)).foregroundStyle(IVColor.sosText) }
                 } header: { Text("Cập nhật ODO") } footer: { Text("Lịch bảo dưỡng theo km được tính lại từ số này.") }
                 Section("Hồ sơ") { NavigationLink("Bảo dưỡng") { MaintenanceView(vehicleID: vehicleID) }; NavigationLink("Sửa chữa & báo giá") { RepairView(vehicleID: vehicleID) }; NavigationLink("Chi phí") { ExpenseView(vehicleID: vehicleID) }; NavigationLink("Tài liệu") { IVEmptyState(icon: "doc.text", title: "Chưa có tài liệu", detail: "Thêm bảo hiểm, đăng kiểm hoặc hóa đơn.") }; NavigationLink("AI Insights") { AIAssistantView() } }
+                if vehicle.vehicleType == .car {
+                    Section {
+                        Picker("Phân khúc", selection: Binding(get: { vehicle.carSegment ?? .ab }, set: { segment in Task { await store.attempt { try await store.updateCarSegment(vehicleID, to: segment) } } })) {
+                            ForEach(CarSegment.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                        }
+                    } header: { Text("Bảng giá dịch vụ") } footer: { Text("Đang dùng bảng giá \(vehicle.serviceClass.title).") }
+                }
+                Section {
+                    Button("Xóa xe", role: .destructive) { confirmDelete = true }
+                        // Attached to the button so the iPad/popover form points at it.
+                        .confirmationDialog("Xóa \(vehicle.manufacturer) \(vehicle.model)?", isPresented: $confirmDelete, titleVisibility: .visible) {
+                            Button("Xóa xe", role: .destructive) { Task { if await store.attempt({ try await store.deleteVehicle(vehicleID) }) { dismiss() } } }
+                        } message: { Text("Không thể hoàn tác.") }
+                } footer: { Text("Xóa cả lịch sử bảo dưỡng, chi phí, báo giá và lịch hẹn của xe này.") }
                 // Rescue pricing uses the selected vehicle, so select this one first.
                 Section { RescueButton { store.selectedVehicleID = vehicleID; rescuePresented = true }.listRowInsets(.init()).listRowBackground(Color.clear) }
             }.navigationTitle("\(vehicle.manufacturer) \(vehicle.model)")

@@ -26,6 +26,22 @@ struct DomainTests {
         let tomorrow = try #require(calendar.date(byAdding: .day, value: 1, to: now))
         #expect(BookingScheduler.slots(on: tomorrow, at: branch, now: now, calendar: calendar).count == 10)
     }
+    @Test func maintenanceRemindersBeforeAndOnDueDate() throws {
+        var calendar = Calendar(identifier: .gregorian); calendar.timeZone = try #require(TimeZone(identifier: "Asia/Ho_Chi_Minh"))
+        let now = try #require(calendar.date(from: DateComponents(year: 2026, month: 10, day: 14, hour: 12)))
+        let car = Vehicle(ownerID: UUID(), plateNumber: "51A-123.45", manufacturer: "Honda", model: "City", modelYear: 2022, vehicleType: .car, propulsionType: .gasoline, odometer: 28_000)
+        let performed = try #require(calendar.date(from: DateComponents(year: 2026, month: 9, day: 1, hour: 10)))
+        let oil = MaintenanceRecord(vehicleID: car.id, title: "Dầu động cơ", performedAt: performed, odometer: 27_000, intervalDays: 90, intervalKilometres: 5_000, costVND: 0)
+        let reminders = MaintenanceReminderPlanner.plan(records: [oil], vehicles: [car], now: now, calendar: calendar)
+        #expect(reminders.count == 2)
+        let comps = reminders.map { calendar.dateComponents([.month, .day, .hour], from: $0.fireAt) }
+        #expect(comps.map(\.day) == [23, 30] && comps.allSatisfy { $0.month == 11 && $0.hour == 9 }) // due 30/11: week before + on the day
+        #expect(reminders[1].body.contains("Dầu động cơ") && reminders[1].body.contains("32.000 km") && reminders[1].body.contains("30/11/2026"))
+
+        let lateNow = try #require(calendar.date(from: DateComponents(year: 2026, month: 11, day: 25)))
+        #expect(MaintenanceReminderPlanner.plan(records: [oil], vehicles: [car], now: lateNow, calendar: calendar).count == 1) // week-before already passed
+        #expect(MaintenanceReminderPlanner.plan(records: [oil], vehicles: [], now: now, calendar: calendar).isEmpty) // vehicle gone
+    }
     @Test func afterHoursWindow() throws {
         var calendar = Calendar(identifier: .gregorian); calendar.timeZone = try #require(TimeZone(identifier: "Asia/Ho_Chi_Minh"))
         func at(_ hour: Int, _ minute: Int = 0) throws -> Bool { RescuePricingEngine.isAfterHours(try #require(calendar.date(from: DateComponents(year: 2026, month: 10, day: 14, hour: hour, minute: minute))), calendar: calendar) }

@@ -5,6 +5,7 @@ struct RootView: View {
     @Environment(AppStore.self) private var store
     @State private var rescuePresented = false
     @AppStorage("appearance") private var appearance = "system"
+    @AppStorage("maintenanceReminders") private var remindersOn = false
     var body: some View {
         Group {
             if case .signedOut = store.session { SignInView() } else {
@@ -18,12 +19,18 @@ struct RootView: View {
             }
         }.sheet(isPresented: $rescuePresented) { NavigationStack { RescueFlowView() } }
         .task(id: store.session == .signedIn) { await store.refresh() }
+        // Keep local reminders in step with the data (new record, ODO change, vehicle removed, sign-out).
+        .task(id: ReminderKey(on: remindersOn && store.session == .signedIn, reminders: store.maintenanceReminders)) {
+            if remindersOn && store.session == .signedIn { await ReminderScheduler.reschedule(store.maintenanceReminders) } else { await ReminderScheduler.cancelAll() }
+        }
         .alert("Không thực hiện được", isPresented: Binding(get: { store.errorMessage != nil }, set: { if !$0 { store.errorMessage = nil } })) { Button("OK", role: .cancel) {} } message: { Text(store.errorMessage ?? "") }
         .preferredColorScheme(appearance == "dark" ? .dark : appearance == "light" ? .light : nil)
         .font(.iv(.body)) // default for text without an explicit style (lists, forms, buttons)
         .sensoryFeedback(.impact(weight: .heavy), trigger: rescuePresented) { _, opened in opened }
     }
 }
+
+private struct ReminderKey: Equatable { let on: Bool; let reminders: [MaintenanceReminder] }
 
 struct SignInView: View {
     @Environment(AppStore.self) private var store

@@ -126,6 +126,16 @@ export function buildApp(options: AppOptions): FastifyInstance {
 
   app.get("/me", { preHandler: authenticate }, async (request) => request.user);
 
+  app.patch("/me", { preHandler: authenticate, schema: { body: { type: "object", additionalProperties: false, required: ["displayName"], properties: { displayName: { type: "string", maxLength: 100 } } } } },
+    async (request: FastifyRequest<{ Body: { displayName: string } }>) =>
+      toUser((await db.query("update users set display_name = $2 where id = $1 returning *", [request.user.id, request.body.displayName.trim()])).rows[0]!));
+
+  /** Deletes the account and, through cascades, its vehicles, records, bookings and AI usage rows (App Store guideline 5.1.1(v)). */
+  app.delete("/me", { preHandler: authenticate }, async (request, reply) => {
+    await db.query("delete from users where id = $1", [request.user.id]);
+    return reply.status(204).send();
+  });
+
   // --- catalogue (public) ---
   app.get("/catalog/packages", { schema: { querystring: { type: "object", properties: { serviceClass: { enum: ["motorbike", "electricMotorbike", "carAB", "carCD", "carSUV"] } } } } },
     async (request: FastifyRequest<{ Querystring: { serviceClass?: ServiceClass } }>) =>

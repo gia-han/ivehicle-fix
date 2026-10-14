@@ -68,6 +68,8 @@ final class AppStore {
     private(set) var api: APIClient?
     private(set) var account: APIUser?
     private var token: String?
+    /// Sign-in and RootView both trigger a refresh; only one runs at a time.
+    private var refreshing = false
     private let keychain: KeychainTokenStore?
     private let storeURL: URL?
 
@@ -126,7 +128,8 @@ final class AppStore {
 
     /// Reloads everything from the server; on network failure keeps the cache and flags `offline`.
     func refresh() async {
-        guard let api, let token else { return }
+        guard let api, let token, !refreshing else { return }
+        refreshing = true; defer { refreshing = false }
         do {
             let me: APIUser = try await api.send("GET", "me", token: token)
             let remote: [APIVehicle] = try await api.send("GET", "vehicles", token: token)
@@ -154,7 +157,42 @@ final class AppStore {
         }
     }
 
+    /// Reminders for every vehicle's current maintenance items; RootView hands them to the notification scheduler.
+    var maintenanceReminders: [MaintenanceReminder] {
+        MaintenanceReminderPlanner.plan(records: vehicles.flatMap { currentMaintenance(for: $0.id) }, vehicles: vehicles)
+    }
+
+    // MARK: Account
+
+    func updateDisplayName(_ name: String) async throws {
+        guard let api, let token else { return }
+        account = try await api.send("PATCH", "me", token: token, body: ["displayName": name.trimmingCharacters(in: .whitespaces)], as: APIUser.self)
+    }
+
+    /// Deletes the account and all its data on the server, then signs out.
+    func deleteAccount() async throws {
+        guard let api, let token else { return }
+        try await api.perform("DELETE", "me", token: token)
+        signOut()
+    }
+
     // MARK: Actions (server first when connected, then local state)
+
+    func deleteVehicle(_ id: UUID) async throws {
+        if let api, let token { try await api.perform("DELETE", "vehicles/\(id.uuidString.lowercased())", token: token) }
+        vehicles.removeAll { $0.id == id }
+        maintenance.removeAll { $0.vehicleID == id }; proposals.removeAll { $0.vehicleID == id }; expenses.removeAll { $0.vehicleID == id }
+        activities.removeAll { $0.vehicleID == id }; bookings.removeAll { $0.vehicleID == id }
+        if selectedVehicleID == id { selectedVehicleID = (vehicles.first(where: \.isPrimary) ?? vehicles.first)?.id }
+        lastUpdated = .now
+    }
+
+    /// Changing segment changes the price list, so it is a server-side edit too.
+    func updateCarSegment(_ id: UUID, to segment: CarSegment) async throws {
+        guard let index = vehicles.firstIndex(where: { $0.id == id }), vehicles[index].vehicleType == .car else { return }
+        if let api, let token { try await api.perform("PATCH", "vehicles/\(id.uuidString.lowercased())", token: token, body: ["carSegment": segment.apiName]) }
+        vehicles[index].carSegment = segment; vehicles[index].updatedAt = .now
+    }
 
     func addVehicle(_ vehicle: Vehicle) async throws {
         var added = vehicle

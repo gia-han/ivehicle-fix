@@ -10,6 +10,8 @@ Native SwiftUI MVP cho khách hàng, hỗ trợ iOS 18+. Trọng tâm sản ph�
 - Phê duyệt/từ chối hạng mục sửa chữa; breakdown phụ tùng, nhân công và thuế.
 - MapKit, lưu vị trí đỗ xe trong phiên, yêu cầu location theo ngữ cảnh cứu hộ.
 - Activity, chi phí, profile.
+- Cá nhân: đổi tên hiển thị, nhắc lịch bảo dưỡng bằng thông báo trên máy (trước 7 ngày và đúng ngày, 9:00), trang Quyền riêng tư và xóa tài khoản.
+- Trang xe: đổi phân khúc (đổi bảng giá) và xóa xe.
 - iVehicle AI: hỏi đáp qua backend (Google Gemini), trả lời dựa trên dữ liệu xe và bảng giá; offline thì trả lời demo.
 - Font Be Vietnam Pro (SIL OFL, `iVehicle/Resources/Fonts`), co giãn theo Dynamic Type.
 - Backend Node/PostgreSQL trong `backend/` (xem `backend/README.md`); bản Debug kết nối `http://127.0.0.1:8080`.

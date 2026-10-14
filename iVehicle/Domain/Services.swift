@@ -102,3 +102,35 @@ public enum BookingScheduler {
         return (branch.openingHour..<branch.closingHour).compactMap { calendar.date(byAdding: .hour, value: $0, to: start) }.filter { $0 > now }
     }
 }
+
+public struct MaintenanceReminder: Equatable, Sendable {
+    public let id: String
+    public let fireAt: Date
+    public let title: String
+    public let body: String
+}
+
+public enum MaintenanceReminderPlanner {
+    /// iOS keeps at most 64 pending local notifications per app; leave room for others.
+    public static let limit = 60
+
+    /// For each record's date-based due date: a reminder 7 days before and one on the day, both at 09:00. Past times are skipped.
+    /// Kilometre-based limits can't be scheduled, so the body mentions them. Pass only current records (latest per item).
+    public static func plan(records: [MaintenanceRecord], vehicles: [Vehicle], now: Date = .now, calendar: Calendar = .current) -> [MaintenanceReminder] {
+        var reminders: [MaintenanceReminder] = []
+        for record in records {
+            guard let vehicle = vehicles.first(where: { $0.id == record.vehicleID }) else { continue }
+            let due = MaintenanceScheduler.calculate(record: record, currentOdometer: vehicle.odometer, now: now, calendar: calendar)
+            let name = "\(vehicle.manufacturer) \(vehicle.model) (\(vehicle.plateNumber))"
+            let dueText = due.nextDate.formatted(Date.FormatStyle(date: .numeric, time: .omitted, locale: Locale(identifier: "vi_VN"), calendar: calendar, timeZone: calendar.timeZone))
+            let kmText = due.nextOdometer.formatted(.number.locale(Locale(identifier: "vi_VN")))
+            for (daysBefore, title) in [(7, "Sắp đến hạn bảo dưỡng"), (0, "Hôm nay đến hạn bảo dưỡng")] {
+                guard let day = calendar.date(byAdding: .day, value: -daysBefore, to: due.nextDate),
+                      let fireAt = calendar.date(bySettingHour: 9, minute: 0, second: 0, of: day), fireAt > now else { continue }
+                reminders.append(MaintenanceReminder(id: "maintenance-\(record.id.uuidString)-\(daysBefore)", fireAt: fireAt, title: title,
+                                                     body: "\(name): \(record.title) đến hạn ngày \(dueText), hoặc khi ODO đạt \(kmText) km."))
+            }
+        }
+        return Array(reminders.sorted { $0.fireAt < $1.fireAt }.prefix(limit))
+    }
+}

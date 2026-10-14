@@ -190,3 +190,18 @@ test("AI chat without a key says it isn't configured", async () => {
   const token = await login("nokey@example.com");
   assert.equal((await call("POST", "/ai/chat", token, { messages: [{ role: "user", text: "Hi" }] })).status, 503);
 });
+
+test("account: rename, then delete removes all of the user's data", async () => {
+  const token = await login("leaving@example.com");
+  assert.equal((await call("PATCH", "/me", token, { displayName: "  Ngọc Anh  " })).body.displayName, "Ngọc Anh");
+  const car = (await call("POST", "/vehicles", token, city)).body.id;
+  await call("POST", "/bookings", token, { vehicleId: car, packageId: "carAB-5k", branchId: "q7", startsAt: vnSlot(16, 9) });
+  assert.equal((await call("DELETE", "/me", token)).status, 204);
+  assert.equal((await call("GET", "/me", token)).status, 401); // the token no longer maps to an account
+  for (const table of ["vehicles", "bookings", "activities"]) {
+    const { rows } = await db.query(`select count(*)::int as n from ${table} t ${table === "vehicles" ? "where t.id = $1" : "where t.vehicle_id = $1"}`, [car]);
+    assert.equal(rows[0]!.n, 0, table);
+  }
+  const again = await login("leaving@example.com"); // same email can sign up fresh
+  assert.equal((await call("GET", "/vehicles", again)).body.length, 0);
+});

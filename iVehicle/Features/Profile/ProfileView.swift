@@ -1,7 +1,66 @@
 import SwiftUI
 
 struct ProfileView: View {
-    @Environment(AppStore.self) private var store; @AppStorage("appearance") private var appearance = "system"
-    var body: some View { List { Section("Tài khoản") { Label("Thông tin cá nhân", systemImage: "person.text.rectangle"); Label("Xác thực", systemImage: "lock.shield"); Label("Tài liệu", systemImage: "doc.text") }; Section("Ứng dụng") { Picker("Giao diện", selection: $appearance) { Text("Hệ thống").tag("system"); Text("Sáng").tag("light"); Text("Tối").tag("dark") }; Label("Thông báo", systemImage: "bell"); Label("Quyền riêng tư", systemImage: "hand.raised") }; Section { Button("Đăng xuất", role: .destructive) { store.signOut() } }; Section { Text("Bản MVP cục bộ. Đăng nhập, đồng bộ, push và thanh toán chưa kết nối dịch vụ production.").font(.iv(.caption)).foregroundStyle(.secondary) } }.navigationTitle("Cá nhân") }
+    @Environment(AppStore.self) private var store
+    @AppStorage("appearance") private var appearance = "system"
+    @AppStorage("maintenanceReminders") private var remindersOn = false
+    @State private var name = ""
+    @State private var remindersBlocked = false
+
+    var body: some View {
+        List {
+            Section("Tài khoản") {
+                if let account = store.account {
+                    LabeledContent("Email", value: account.email ?? "Ẩn qua Apple")
+                    HStack {
+                        TextField("Tên hiển thị", text: $name).textContentType(.name)
+                        Button("Lưu") { Task { await store.attempt { try await store.updateDisplayName(name) } } }
+                            .buttonStyle(.bordered).disabled(name.trimmingCharacters(in: .whitespaces) == account.displayName)
+                    }
+                } else {
+                    Label(store.isConnected ? "Đang tải tài khoản…" : "Bản demo offline, chưa có tài khoản", systemImage: "person.crop.circle")
+                }
+            }
+            Section {
+                Picker("Giao diện", selection: $appearance) { Text("Hệ thống").tag("system"); Text("Sáng").tag("light"); Text("Tối").tag("dark") }
+                Toggle(isOn: $remindersOn) { Label("Nhắc lịch bảo dưỡng", systemImage: "bell.badge") }
+                if remindersBlocked { Text("Thông báo đang bị tắt cho iVehicle. Bật lại trong Cài đặt > Thông báo > iVehicle.").font(.iv(.footnote)).foregroundStyle(IVColor.accentText) }
+            } header: { Text("Ứng dụng") } footer: { Text("Nhắc trước 7 ngày và đúng ngày đến hạn, lúc 9:00. Mốc theo km không hẹn giờ được nên được ghi trong nội dung nhắc.") }
+            Section { NavigationLink { PrivacyView() } label: { Label("Quyền riêng tư & dữ liệu", systemImage: "hand.raised") } }
+            Section { Button("Đăng xuất", role: .destructive) { store.signOut() } }
+            Section { Text("iVehicle \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "") · \(store.isConnected ? "Đã kết nối máy chủ" : "Chế độ demo offline")").font(.iv(.caption)).foregroundStyle(.secondary) }
+        }
+        .navigationTitle("Cá nhân")
+        .onAppear { name = store.account?.displayName ?? "" }
+        .onChange(of: store.account?.displayName) { _, new in name = new ?? "" }
+        .onChange(of: remindersOn) { _, on in
+            guard on else { return }
+            Task { if !(await ReminderScheduler.requestPermission()) { remindersOn = false; remindersBlocked = true } else { remindersBlocked = false } }
+        }
+    }
 }
 
+struct PrivacyView: View {
+    @Environment(AppStore.self) private var store
+    @State private var confirmDelete = false
+
+    var body: some View {
+        List {
+            Section("iVehicle lưu gì") {
+                Label("Thông tin xe, lịch sử bảo dưỡng, chi phí, báo giá và lịch hẹn của bạn.", systemImage: "car")
+                Label("Vị trí chỉ được lấy khi bạn bấm lấy vị trí lúc gọi cứu hộ, để tính quãng đường kéo xe.", systemImage: "location")
+                Label("Câu hỏi gửi iVehicle AI được chuyển tới Google Gemini để trả lời; máy chủ iVehicle không lưu nội dung, chỉ đếm số câu hỏi để giới hạn sử dụng.", systemImage: "sparkles")
+                Label("Ảnh giấy đăng ký chỉ được đọc trên máy để điền thông tin, không tải lên.", systemImage: "doc.viewfinder")
+            }
+            if store.isConnected && store.account != nil {
+                Section {
+                    Button("Xóa tài khoản", role: .destructive) { confirmDelete = true }
+                } footer: { Text("Xóa vĩnh viễn tài khoản cùng toàn bộ xe, lịch sử, báo giá và lịch hẹn trên máy chủ. Không thể hoàn tác.") }
+            }
+        }
+        .navigationTitle("Quyền riêng tư")
+        .confirmationDialog("Xóa tài khoản iVehicle?", isPresented: $confirmDelete, titleVisibility: .visible) {
+            Button("Xóa vĩnh viễn", role: .destructive) { Task { await store.attempt { try await store.deleteAccount() } } }
+        } message: { Text("Toàn bộ dữ liệu của bạn sẽ bị xóa và không khôi phục được.") }
+    }
+}

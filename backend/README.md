@@ -28,7 +28,7 @@ Vai trò: `customer` chỉ thấy xe của mình; `staff` (nhân viên gara) xem
 | Method | Path | Ghi chú |
 |---|---|---|
 | GET | `/health` | |
-| GET | `/me` | |
+| GET/PATCH/DELETE | `/me` | PATCH đổi `displayName`; DELETE xóa tài khoản cùng toàn bộ dữ liệu |
 | GET | `/catalog/packages?serviceClass=` | công khai |
 | GET | `/catalog/branches` | công khai |
 | GET/POST | `/vehicles` | xe đầu tiên tự là xe chính |

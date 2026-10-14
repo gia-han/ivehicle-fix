@@ -101,6 +101,32 @@ struct iVehicleAppTests {
         #expect(five(store.packages(for: suv)) > five(store.packages(for: car)))
     }
 
+    @Test func deletingVehicleRemovesItsDataAndReselects() async throws {
+        let store = AppStore()
+        let city = try #require(store.selectedVehicle)
+        let bike = Vehicle(ownerID: UUID(), plateNumber: "59X1-234.56", manufacturer: "Honda", model: "Vision", modelYear: 2024, vehicleType: .motorcycle, propulsionType: .gasoline, odometer: 1_200)
+        try await store.addVehicle(bike)
+        #expect(store.selectedVehicle?.id == bike.id)
+
+        try await store.deleteVehicle(bike.id)
+        #expect(store.vehicles.map(\.id) == [city.id])
+        #expect(store.selectedVehicle?.id == city.id)
+
+        try await store.deleteVehicle(city.id)
+        #expect(store.vehicles.isEmpty && store.maintenance.isEmpty && store.proposals.isEmpty && store.expenses.isEmpty && store.activities.isEmpty)
+        #expect(store.selectedVehicle == nil)
+    }
+
+    @Test func changingSegmentSwitchesPriceList() async throws {
+        let store = AppStore()
+        let car = try #require(store.selectedVehicle)
+        try await store.updateCarSegment(car.id, to: .suv)
+        let updated = try #require(store.selectedVehicle)
+        #expect(updated.serviceClass == .carSUV)
+        #expect(store.packages(for: updated).allSatisfy { $0.serviceClass == .carSUV })
+        #expect(store.maintenanceReminders.isEmpty == false) // demo oil change is due within 180 days
+    }
+
     @Test func decidingUnknownProposalChangesNothing() async throws {
         let store = AppStore()
         let activityCount = store.activities.count
