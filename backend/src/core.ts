@@ -7,7 +7,7 @@ import type { AIModel } from "./ai.ts";
 import type { PushMessage, PushSender } from "./push.ts";
 import { Sessions } from "./auth.ts";
 import type { Db, Queryable, Row } from "./db.ts";
-import { branches, packages, rescueProblems, serviceClassOf } from "./catalog.ts";
+import { branches, packages, rescueProblems, rescueProblemTitle, type RescueProblem, serviceClassOf } from "./catalog.ts";
 import { canMove, etaMinutes, paymentStatus } from "./rescueFlow.ts";
 
 export interface AppOptions {
@@ -249,7 +249,7 @@ export function makeContext(app: FastifyInstance, options: AppOptions) {
       await tx.query("update rescue_requests set status = $2, technician_id = $3, updated_at = $4 where id = $1", [id, to, technician, now()]);
       await tx.query("insert into rescue_events (job_id, status, actor_id, note, occurred_at, latitude, longitude) values ($1, $2, $3, $4, $5, $6, $7)",
         [id, to, user.id, note, now(), opts.at?.latitude ?? null, opts.at?.longitude ?? null]);
-      await logActivity(tx, job.vehicle_id, "rescue", jobStatusTitle[to]!, note || job.problem);
+      await logActivity(tx, job.vehicle_id, "rescue", jobStatusTitle[to]!, note || rescueProblemTitle[job.problem as RescueProblem]);
     });
     if (ownerId !== user.id && !opts.quiet) pushTo(ownerId, { title: `Cứu hộ · ${job.vehicle.plateNumber}`, body: `${jobStatusTitle[to]}${job.technician && !["cancelled", "requested"].includes(to) ? `: ${job.technician.displayName}` : ""}${note ? ` · ${note}` : ""}`, data: { kind: "rescue", jobId: id } });
     return job;

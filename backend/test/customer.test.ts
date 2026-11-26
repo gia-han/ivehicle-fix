@@ -242,3 +242,11 @@ test("review: only the owner, only once, only after the job is completed", async
   assert.equal((await review(owner, { stars: 1 })).status, 409, "once per job");
   assert.equal((await call("GET", `/rescue/requests/${job.id}`, dispatch)).body.review.stars, 4);
 });
+
+test("rescue activities name the problem in Vietnamese, not by its code", async () => {
+  const { owner, car } = await fieldScene("activity-title"); // fieldScene files a battery job and assigns it
+  const details = (await call("GET", `/vehicles/${car}/activities`, owner)).body.filter((a: any) => a.kind === "rescue").map((a: any) => a.detail);
+  assert.ok(details.length >= 2);
+  assert.ok(details.every((d: string) => !/\bbattery\b/.test(d)), details.join(" | "));
+  assert.ok(details.some((d: string) => d.startsWith("Ắc quy")));
+});

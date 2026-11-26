@@ -7,6 +7,11 @@ export type CarSegment = "ab" | "cd" | "suv";
 export type ServiceClass = "motorbike" | "electricMotorbike" | "carAB" | "carCD" | "carSUV";
 export type RescueProblem = "wontStart" | "battery" | "flatTire" | "outOfFuel" | "evDepleted" | "accident" | "towing" | "locked" | "other";
 export const rescueProblems: RescueProblem[] = ["wontStart", "battery", "flatTire", "outOfFuel", "evDepleted", "accident", "towing", "locked", "other"];
+/** Customer-facing names, same wording as the iOS app's RescueProblem. */
+export const rescueProblemTitle: Record<RescueProblem, string> = {
+  wontStart: "Xe không khởi động", battery: "Ắc quy", flatTire: "Lốp xịt", outOfFuel: "Hết nhiên liệu", evDepleted: "Hết pin EV",
+  accident: "Tai nạn", towing: "Kéo xe", locked: "Khóa xe", other: "Khác",
+};
 
 /** Same wording as ServiceClass.title in the app. */
 export const serviceClassTitle: Record<ServiceClass, string> = { motorbike: "Xe máy xăng", electricMotorbike: "Xe máy điện", carAB: "Ô tô hạng A–B", carCD: "Ô tô hạng C–D", carSUV: "SUV & xe sang" };

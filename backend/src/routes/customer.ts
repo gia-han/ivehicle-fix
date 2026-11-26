@@ -3,7 +3,7 @@ import { randomInt } from "node:crypto";
 import type { FastifyRequest } from "fastify";
 import { AIUnavailable, assistantRules, type ChatTurn } from "../ai.ts";
 import type { Row } from "../db.ts";
-import { branches, isAfterHours, isBookableSlot, nearestBranch, needsTowing, packages, rescueEstimate, type RescueProblem, serviceClassOf, serviceClassTitle } from "../catalog.ts";
+import { branches, isAfterHours, isBookableSlot, nearestBranch, needsTowing, packages, rescueEstimate, rescueProblemTitle, type RescueProblem, serviceClassOf, serviceClassTitle } from "../catalog.ts";
 import { HttpError, idParams, isStaff, type JobRequest, notFound, rescueBody, text, toBooking, toMaintenance, toVehicle, type User, uuid, vnd, type Ctx } from "../core.ts";
 
 export function customerRoutes(ctx: Ctx) {
@@ -185,7 +185,7 @@ export function customerRoutes(ctx: Ctx) {
         "insert into rescue_requests (vehicle_id, problem, latitude, longitude, branch_id, distance_m, after_hours, estimate_vnd, created_at) values ($1, $2, $3, $4, $5, $6, $7, $8, $9) returning id, status, created_at",
         [vehicle.id, b.problem, b.latitude ?? null, b.longitude ?? null, q.branch?.id ?? null, Math.round(q.distanceKm * 1000), q.afterHours, q.estimateVnd, now()]);
       await tx.query("insert into rescue_events (job_id, status, actor_id, occurred_at) values ($1, 'requested', $2, $3)", [rows[0]!.id, request.user.id, now()]);
-      await logActivity(tx, vehicle.id, "rescue", "Yêu cầu cứu hộ", q.branch ? `${b.problem} · kéo về ${q.branch.name}` : b.problem);
+      await logActivity(tx, vehicle.id, "rescue", "Yêu cầu cứu hộ", q.branch ? `${rescueProblemTitle[b.problem]} · kéo về ${q.branch.name}` : rescueProblemTitle[b.problem]);
       return jobJSON(await jobRow(request.user, rows[0]!.id, tx), request.user, tx);
     });
     jobChanged.emit("job", created.id);
