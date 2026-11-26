@@ -200,12 +200,14 @@ struct APIRescue: Decodable {
     struct Quote: Decodable { struct Line: Decodable { let kind: String; let title: String; let quantity: Int; let unitPriceVnd: Int }; let version: Int; let status: String; let lines: [Line]; let totalVnd: Int; let note: String }
     // Optional so an older server still decodes.
     let etaMinutes: Int?; let currentQuote: Quote?; let amountDueVnd: Int?; let paidVnd: Int?; let paymentStatus: String?
+    struct Review: Decodable { let stars: Int }
+    let review: Review?
     var domain: RescueJob {
         var job = RescueJob(id: id, vehicleID: vehicleId, problem: RescueProblem(apiName: problem) ?? .other, status: status, estimateVND: Decimal(estimateVnd), branchName: branch?.name,
                   technicianName: technician?.displayName, createdAt: createdAt, events: events.map { .init(status: $0.status, note: $0.note, occurredAt: $0.occurredAt) },
                   latitude: latitude, longitude: longitude, parts: parts.map { .init(name: $0.name, quantity: $0.quantity, totalVND: Decimal($0.totalVnd)) }, photoIDs: photos.map(\.id),
                   rescueVehicle: rescueVehicle.map { .init(name: $0.name, plateNumber: $0.plateNumber, latitude: $0.latitude, longitude: $0.longitude, locatedAt: $0.locatedAt) })
-        job.etaMinutes = etaMinutes; job.technicianPhone = technician?.phone
+        job.etaMinutes = etaMinutes; job.technicianPhone = technician?.phone; job.reviewStars = review?.stars
         job.quote = currentQuote.map { q in .init(version: q.version, status: q.status, lines: q.lines.map { .init(kind: $0.kind, title: $0.title, quantity: $0.quantity, totalVND: Decimal($0.quantity * $0.unitPriceVnd)) }, totalVND: Decimal(q.totalVnd), note: q.note) }
         job.amountDueVND = amountDueVnd.map { Decimal($0) }; job.paidVND = paidVnd.map { Decimal($0) }; job.paymentStatus = paymentStatus
         return job

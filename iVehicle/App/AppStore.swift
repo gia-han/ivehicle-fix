@@ -367,7 +367,12 @@ final class AppStore {
     func acceptRescue(_ id: UUID, accept: Bool, note: String = "") async throws {
         try await rescueAction(id, "acceptance", ["accept": .bool(accept), "note": .string(note)])
     }
-    private enum Field: Encodable { case bool(Bool), string(String); func encode(to encoder: Encoder) throws { var c = encoder.singleValueContainer(); switch self { case .bool(let b): try c.encode(b); case .string(let s): try c.encode(s) } } }
+    private enum Field: Encodable { case bool(Bool), int(Int), string(String); func encode(to encoder: Encoder) throws { var c = encoder.singleValueContainer(); switch self { case .bool(let b): try c.encode(b); case .int(let i): try c.encode(i); case .string(let s): try c.encode(s) } } }
+    /// Rates a completed job once (1–5 stars); the comment is optional.
+    func reviewRescue(_ id: UUID, stars: Int, comment: String) async throws {
+        try await rescueAction(id, "review", ["stars": .int(stars), "comment": .string(comment)])
+    }
+
     private func rescueAction(_ id: UUID, _ action: String, _ body: [String: Field]) async throws {
         guard let api, let token else { throw APIError(status: 0, message: "Cần kết nối máy chủ iVehicle") }
         guard let index = rescues.firstIndex(where: { $0.id == id }) else { return }

@@ -229,6 +229,19 @@ export function customerRoutes(ctx: Ctx) {
       return job;
     });
 
+  /** The owner rates a finished job once; dispatch can't rate on their behalf. */
+  app.post("/rescue/requests/:id/review", { preHandler: authenticate, schema: { params: idParams, body: { type: "object", additionalProperties: false, required: ["stars"], properties: { stars: { type: "integer", minimum: 1, maximum: 5 }, comment: { type: "string", maxLength: 500 } } } } },
+    async (request: JobRequest<{ stars: number; comment?: string }>) => {
+      const user = request.user, { stars, comment = "" } = request.body;
+      const job = await jobRow(user, request.params.id);
+      if (job.owner_id !== user.id) throw new HttpError(403, "Chỉ chủ xe được đánh giá");
+      if (job.status !== "completed") throw new HttpError(409, "Chỉ đánh giá sau khi nghiệm thu xong");
+      const { rows } = await db.query("insert into rescue_reviews (job_id, stars, comment, created_at) values ($1, $2, $3, $4) on conflict (job_id) do nothing returning job_id", [job.id, stars, comment.trim(), now()]);
+      if (!rows.length) throw new HttpError(409, "Ca này đã được đánh giá");
+      jobChanged.emit("job", job.id);
+      return jobJSON(job, user);
+    });
+
   // --- iVehicle AI ---
   /** Vehicle facts and the matching price list, so answers use real data instead of guesses. */
   async function assistantContext(vehicle: Row): Promise<string> {

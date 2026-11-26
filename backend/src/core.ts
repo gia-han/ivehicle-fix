@@ -56,7 +56,7 @@ export const toBooking = (r: Row) => ({
 });
 export const toQuote = (q: Row) => ({ id: q.id, version: q.version, status: q.status, lines: q.lines, totalVnd: q.total_vnd, note: q.note, createdAt: q.created_at, reviewedAt: q.reviewed_at, decidedAt: q.decided_at, decisionNote: q.decision_note });
 export const toPayment = (p: Row) => ({ id: p.id, method: p.method, amountVnd: p.amount_vnd, reference: p.reference, recordedAt: p.recorded_at, confirmedAt: p.confirmed_at });
-export const toJob = (r: Row, events: Row[], parts: Row[], photos: Row[], quotes: Row[] = [], payments: Row[] = []) => {
+export const toJob = (r: Row, events: Row[], parts: Row[], photos: Row[], quotes: Row[] = [], payments: Row[] = [], review: Row | null = null) => {
   // parts rows are net quantities per part and price (consumed minus returned to the van)
   const used = parts.filter((p) => p.quantity > 0).map((p) => ({ id: p.id, sku: p.sku, name: p.name, quantity: p.quantity, unitPriceVnd: p.unit_price_vnd, totalVnd: p.quantity * p.unit_price_vnd }));
   const approved = quotes.find((q) => q.status === "approved");
@@ -80,6 +80,7 @@ export const toJob = (r: Row, events: Row[], parts: Row[], photos: Row[], quotes
     // Customers see a quote only once dispatch has sent it; drafts and returned drafts stay internal.
     quotes: quotes.map(toQuote), currentQuote: quotes[0] ? toQuote(quotes[0]) : null,
     amountDueVnd, paidVnd, paymentStatus: paymentStatus(amountDueVnd, paidVnd), payments: payments.map(toPayment),
+    review: review ? { stars: review.stars, comment: review.comment, createdAt: review.created_at } : null,
     createdAt: r.created_at, updatedAt: r.updated_at,
     events: events.map((e) => ({ status: e.status, note: e.note, occurredAt: e.occurred_at, latitude: e.latitude, longitude: e.longitude })),
   };
@@ -189,7 +190,8 @@ export function makeContext(app: FastifyInstance, options: AppOptions) {
     const owner = job.owner_id === viewer.id && !isStaff(viewer);
     const quotes = await q.query(`select * from rescue_quotes where job_id = $1 ${owner ? "and (status in ('sent', 'approved') or decided_at is not null)" : ""} order by version desc`, [job.id]);
     const payments = await q.query("select * from rescue_payments where job_id = $1 order by recorded_at", [job.id]);
-    return toJob(job, events.rows, parts.rows, photos.rows, quotes.rows, payments.rows);
+    const review = (await q.query("select * from rescue_reviews where job_id = $1", [job.id])).rows[0] ?? null;
+    return toJob(job, events.rows, parts.rows, photos.rows, quotes.rows, payments.rows, review);
   }
   // shortcut: in-process events, so all clients must reach the same server instance; move to Postgres LISTEN/NOTIFY when running more than one.
   const jobChanged = new EventEmitter().setMaxListeners(0);

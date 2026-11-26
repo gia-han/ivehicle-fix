@@ -36,6 +36,8 @@ struct RescueJobView: View {
     @State private var confirmCancel = false
     @State private var asking: Ask?
     @State private var reason = ""
+    @State private var stars = 0
+    @State private var comment = ""
     /// A "no" needs a reason: rejecting the quote (optional) or reporting the work isn't right (required).
     private enum Ask: Identifiable { case rejectQuote, reportProblem; var id: Self { self } }
 
@@ -59,6 +61,7 @@ struct RescueJobView: View {
                 if let van = job.rescueVehicle { vanSection(job, van) }
                 if let quote = job.quote { quoteSection(job, quote) }
                 if job.status == "awaiting_acceptance" { acceptanceSection(job) }
+                if job.status == "completed" { reviewSection(job) }
                 if let due = job.amountDueVND, due > 0 || (job.paidVND ?? 0) > 0 {
                     Section("Thanh toán") {
                         LabeledContent("Phải trả", value: due.formatted(.currency(code: "VND")))
@@ -152,6 +155,25 @@ struct RescueJobView: View {
             Button("Xác nhận đã xong") { Task { await store.attempt { try await store.acceptRescue(job.id, accept: true) } } }.font(.iv(.body, .bold))
             Button("Vẫn còn vấn đề") { reason = ""; asking = .reportProblem }
         } header: { Text("Kỹ thuật viên đã bàn giao") } footer: { Text("Kiểm tra xe rồi xác nhận. Ảnh sau xử lý ở mục Ảnh hiện trường.") }
+    }
+
+    private func reviewSection(_ job: RescueJob) -> some View {
+        Section {
+            let shown = job.reviewStars ?? stars
+            HStack(spacing: 10) {
+                ForEach(1...5, id: \.self) { n in
+                    Button { stars = n } label: { Image(systemName: n <= shown ? "star.fill" : "star").font(.iv(.title2)).foregroundStyle(n <= shown ? IVColor.accent : .secondary) }
+                        .buttonStyle(.plain).allowsHitTesting(job.reviewStars == nil).accessibilityLabel("\(n) sao")
+                }
+            }
+            .accessibilityElement(children: job.reviewStars == nil ? .contain : .ignore)
+            .accessibilityLabel(job.reviewStars.map { "Bạn đã đánh giá \($0) trên 5 sao" } ?? "Chọn số sao")
+            if job.reviewStars == nil {
+                TextField("Nhận xét ngắn (không bắt buộc)", text: $comment, axis: .vertical).lineLimit(1...4)
+                Button("Gửi đánh giá") { Task { await store.attempt { try await store.reviewRescue(job.id, stars: stars, comment: comment.trimmingCharacters(in: .whitespacesAndNewlines)) } } }
+                    .font(.iv(.body, .bold)).disabled(stars == 0)
+            }
+        } header: { Text(job.reviewStars == nil ? "Đánh giá kỹ thuật viên" : "Đánh giá của bạn") } footer: { if job.reviewStars == nil { Text("Giúp gara cải thiện. Có thể bỏ qua.") } }
     }
 
     private func progress(_ job: RescueJob) -> some View {

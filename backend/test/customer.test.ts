@@ -225,3 +225,20 @@ test("account: rename, then delete removes all of the user's data", async () => 
   const again = await login("leaving@example.com"); // same email can sign up fresh
   assert.equal((await call("GET", "/vehicles", again)).body.length, 0);
 });
+
+test("review: only the owner, only once, only after the job is completed", async () => {
+  const { owner, tech, dispatch, job } = await fieldScene("review");
+  const review = (token: string, body: unknown) => call("POST", `/rescue/requests/${job.id}/review`, token, body);
+  assert.equal((await review(owner, { stars: 5 })).status, 409, "not completed yet");
+  await db.query("update rescue_requests set status = 'completed' where id = $1", [job.id]); // shortcut: the full field workflow is covered in field.test.ts
+  assert.equal((await review(owner, { stars: 0 })).status, 400);
+  assert.equal((await review(owner, { stars: 6 })).status, 400);
+  assert.equal((await review(tech, { stars: 1 })).status, 403);
+  assert.equal((await review(dispatch, { stars: 1 })).status, 403);
+  assert.equal((await review(await login("review-stranger@example.com"), { stars: 1 })).status, 404);
+  const done = await review(owner, { stars: 4, comment: "  Tới nhanh, thay ắc quy gọn  " });
+  assert.equal(done.status, 200);
+  assert.deepEqual([done.body.review.stars, done.body.review.comment], [4, "Tới nhanh, thay ắc quy gọn"]);
+  assert.equal((await review(owner, { stars: 1 })).status, 409, "once per job");
+  assert.equal((await call("GET", `/rescue/requests/${job.id}`, dispatch)).body.review.stars, 4);
+});

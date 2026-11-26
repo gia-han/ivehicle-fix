@@ -68,6 +68,7 @@ Mỗi trang web giữ phiên đăng nhập riêng, nên một máy có thể m�
 | POST | `/rescue/requests/:id/unresolved { reason }` | kỹ thuật viên: không liên lạc được khách, ngoài phạm vi… |
 | POST | `/rescue/requests/:id/result { note }` | kỹ thuật viên bàn giao (cần ảnh `after`) → chờ khách nghiệm thu |
 | POST | `/rescue/requests/:id/acceptance { accept, note? }` | chủ xe nghiệm thu hoặc báo chưa ổn (bắt buộc `note`); `staff` thay khách như trên |
+| POST | `/rescue/requests/:id/review { stars, comment? }` | chủ xe đánh giá 1–5 sao, một lần, chỉ khi `completed`; ca trả về `review` |
 | POST | `/rescue/requests/:id/payments { method: cash\|transfer, amountVnd, reference? }` | kỹ thuật viên ghi tiền đã thu sau bàn giao; `POST /staff/payments/:id/confirm` (admin) đối soát |
 | POST | `/rescue-vehicles/mine/sos { latitude?, longitude?, note? }` | kỹ thuật viên; điều phối thấy ở `GET /staff/sos`, đóng bằng `POST /staff/sos/:id/resolve` |
 | POST | `/rescue/requests/:id/cancel { note? }` | chủ xe hủy được trước khi kỹ thuật viên lên đường; `staff` hủy được việc chưa xong |

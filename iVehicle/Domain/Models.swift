@@ -93,6 +93,8 @@ public struct RescueJob: Identifiable, Codable, Hashable, Sendable {
     public var etaMinutes: Int?; public var quote: Quote?; public var amountDueVND: Decimal?; public var paidVND: Decimal?; public var paymentStatus: String?
     /// The technician's number; the server sends it only while the job runs.
     public var technicianPhone: String?
+    /// The owner's rating once the job is completed (1–5); nil until they rate it.
+    public var reviewStars: Int?
     public init(id: UUID = UUID(), vehicleID: UUID, problem: RescueProblem, status: String = "requested", estimateVND: Decimal, branchName: String? = nil, technicianName: String? = nil, createdAt: Date = .now, events: [Event]? = nil,
                 latitude: Double? = nil, longitude: Double? = nil, parts: [Part]? = nil, photoIDs: [UUID]? = nil, rescueVehicle: Van? = nil) {
         self.id = id; self.vehicleID = vehicleID; self.problem = problem; self.status = status; self.estimateVND = estimateVND; self.branchName = branchName; self.technicianName = technicianName; self.createdAt = createdAt

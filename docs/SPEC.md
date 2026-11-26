@@ -88,8 +88,8 @@ Gồm tin nhắn văn bản và ảnh, gắn theo từng ca. Chỉ nhắn đư�
 
 ### A7. Thanh toán & Đánh giá [Thiếu một phần]
 - **[Có]** Khi nghiệm thu, khách thấy tổng tiền theo báo giá đã duyệt: tiền công, phụ tùng, phí di chuyển và kéo xe. Kỹ thuật viên ghi khoản đã thu (tiền mặt hoặc chuyển khoản), admin đối soát.
-- **[Thiếu]** Đánh giá 1–5 sao và nhận xét ngắn, hiện ngay sau "Xác nhận đã xong". Khách được bỏ qua.
-  - Backend: `POST /rescue/requests/:id/review { stars, comment? }`, mỗi ca một lần, chỉ chủ xe, chỉ khi `completed`.
+- **[Có]** Đánh giá 1–5 sao và nhận xét ngắn, hiện ngay sau "Xác nhận đã xong". Khách được bỏ qua.
+  - Backend: `POST /rescue/requests/:id/review { stars, comment? }` (migration 009), mỗi ca một lần, chỉ chủ xe, chỉ khi `completed`. Ca trả về `review`.
 - **[Bỏ]** Trừ tiền từ ví: xem A8.
 
 ### A8. Ví iVehiclePay [Bỏ]
@@ -151,7 +151,7 @@ Kỹ thuật viên xem tồn kho của xe mình lái.
 
 1. ~~**Gọi điện**~~ (A5, B3): đã làm. Có `users.phone` (migration 008), mỗi người tự nhập số của mình, và chỉ thấy số của bên kia khi ca đang chạy.
 2. ~~**Thanh tiến trình 5 mốc**~~ (A5): đã làm.
-3. **Đánh giá sao** (A7): một bảng, một route, một sheet iOS.
+3. ~~**Đánh giá sao**~~ (A7): đã làm.
 4. **Nhắn tin** (A6, B3, C): việc lớn nhất trong danh sách.
 5. **Ảnh lúc tạo yêu cầu** (A4).
 6. **Báo cáo** (C): làm sau khi đã có đánh giá.
