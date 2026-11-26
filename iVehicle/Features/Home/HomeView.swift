@@ -40,7 +40,6 @@ struct HomeView: View {
         .background(IVColor.background)
         .refreshable { await store.refresh() }
         .navigationTitle("Trang chủ")
-        .overlay(alignment: .bottomTrailing) { SOSFloatingButton { rescuePresented = true }.padding() }
     }
 
     private func vehicleCard(_ vehicle: Vehicle) -> some View {

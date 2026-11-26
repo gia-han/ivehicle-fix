@@ -33,7 +33,7 @@ struct MapView: View {
         .sensoryFeedback(.selection, trigger: selectedBranchID)
         .sensoryFeedback(.success, trigger: parking.map { "\($0.latitude),\($0.longitude)" })
         .animation(.snappy, value: selectedBranchID)
-        .navigationTitle("Bản đồ")
+        .navigationTitle("Bản đồ").navigationBarTitleDisplayMode(.inline).toolbarBackground(.visible, for: .navigationBar)
     }
 
     private func branchCard(_ branch: ServiceBranch) -> some View {
