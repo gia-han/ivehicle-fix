@@ -50,6 +50,13 @@ struct RescueJobView: View {
                         Text(job.statusTitle).font(.iv(.title2, .black)).foregroundStyle(["cancelled", "unresolved"].contains(job.status) ? IVColor.sosText : IVColor.ink)
                         if let technician = job.technicianName { Label(technician, systemImage: "person.badge.shield.checkmark").font(.iv(.subheadline)).foregroundStyle(.secondary) }
                     }
+                    if let phone = job.technicianPhone, let url = URL(string: "tel:\(phone)") {
+                        Link(destination: url) { Label("Gọi kỹ thuật viên", systemImage: "phone.fill").font(.iv(.headline, .bold)) }
+                            .accessibilityHint("Gọi \(job.technicianName ?? "kỹ thuật viên") qua điện thoại")
+                    }
+                    if job.isOpen, store.account != nil, (store.account?.phone ?? "").isEmpty {
+                        Text("Thêm số điện thoại ở mục Hồ sơ để kỹ thuật viên gọi được bạn.").font(.iv(.footnote)).foregroundStyle(IVColor.accentText)
+                    }
                     if !["cancelled", "unresolved"].contains(job.status) { progress(job) }
                 }
                 if let van = job.rescueVehicle { vanSection(job, van) }

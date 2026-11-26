@@ -207,6 +207,12 @@ final class AppStore {
         account = try await api.send("PATCH", "me", token: token, body: ["displayName": name.trimmingCharacters(in: .whitespaces)], as: APIUser.self)
     }
 
+    /// Saves the number the assigned technician calls; "" removes it. Pass `PhoneNumber.normalized` output.
+    func updatePhone(_ phone: String) async throws {
+        guard let api, let token else { return }
+        account = try await api.send("PATCH", "me", token: token, body: ["phone": phone], as: APIUser.self)
+    }
+
     /// Deletes the account and all its data on the server, then signs out.
     func deleteAccount() async throws {
         guard let api, let token else { return }

@@ -204,3 +204,21 @@ test("technician screen is served", async () => {
   assert.equal(page.statusCode, 200);
   assert.match(page.body, /iVehicle Kỹ thuật viên/);
 });
+
+test("phones: each side sees the other's number only while the job runs", async () => {
+  const { owner, tech, dispatch, job } = await fieldScene("phone");
+  assert.equal((await call("PATCH", "/me", owner, { phone: "12345" })).status, 400);
+  assert.equal((await call("PATCH", "/me", owner, { phone: "0901234567" })).body.phone, "0901234567");
+  assert.equal((await call("PATCH", "/me", tech, { phone: "+84912345678" })).body.displayName, "", "name untouched when only the phone changes");
+  const seen = async (token: string) => (await call("GET", `/rescue/requests/${job.id}`, token)).body;
+  assert.equal((await seen(owner)).technician.phone, "+84912345678");
+  assert.equal((await seen(tech)).customer.phone, "0901234567");
+  assert.equal((await seen(dispatch)).customer.phone, "0901234567");
+  const other = await login("phone-other@example.com");
+  assert.equal((await call("GET", `/rescue/requests/${job.id}`, other)).status, 404);
+  await call("POST", `/rescue/requests/${job.id}/cancel`, dispatch, { note: "test" });
+  const ended = await seen(owner);
+  assert.equal(ended.technician.phone, null);
+  assert.equal(ended.customer.phone, null);
+  assert.equal((await call("PATCH", "/me", owner, { phone: "" })).body.phone, "");
+});

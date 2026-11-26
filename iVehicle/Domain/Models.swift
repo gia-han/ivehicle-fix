@@ -63,6 +63,15 @@ public struct RepairProposal: Identifiable, Codable, Hashable, Sendable {
 public struct Expense: Identifiable, Codable, Hashable, Sendable { public var id = UUID(); public var vehicleID: UUID; public var title: String; public var amountVND: Decimal; public var date: Date; public init(vehicleID: UUID, title: String, amountVND: Decimal, date: Date = .now) { self.vehicleID = vehicleID; self.title = title; self.amountVND = amountVND; self.date = date } }
 
 public enum RescueProblem: String, Codable, CaseIterable, Sendable { case wontStart = "Xe không khởi động", battery = "Ắc quy", flatTire = "Lốp xịt", outOfFuel = "Hết nhiên liệu", evDepleted = "Hết pin EV", accident = "Tai nạn", towing = "Kéo xe", locked = "Khóa xe", other = "Khác" }
+/// Same rule as the server's `PATCH /me`: 0 or +84, then 9–10 digits.
+public enum PhoneNumber {
+    /// Drops spaces, dots and dashes; nil when what is left is not a Vietnamese number.
+    public static func normalized(_ input: String) -> String? {
+        let digits = input.filter { !" .-()".contains($0) }
+        return digits.wholeMatch(of: #/(0|\+84)[0-9]{9,10}/#) != nil ? digits : nil
+    }
+}
+
 /// A rescue request as dispatch and the technician move it along; `events` is its timeline, oldest first.
 /// `status` is the server's: requested, assigned, en_route, on_site, quote_review, quote_sent, in_progress, awaiting_acceptance, completed, unresolved, cancelled.
 public struct RescueJob: Identifiable, Codable, Hashable, Sendable {
@@ -82,6 +91,8 @@ public struct RescueJob: Identifiable, Codable, Hashable, Sendable {
     }
     // Optional: added with the full field workflow; older cached jobs decode without them.
     public var etaMinutes: Int?; public var quote: Quote?; public var amountDueVND: Decimal?; public var paidVND: Decimal?; public var paymentStatus: String?
+    /// The technician's number; the server sends it only while the job runs.
+    public var technicianPhone: String?
     public init(id: UUID = UUID(), vehicleID: UUID, problem: RescueProblem, status: String = "requested", estimateVND: Decimal, branchName: String? = nil, technicianName: String? = nil, createdAt: Date = .now, events: [Event]? = nil,
                 latitude: Double? = nil, longitude: Double? = nil, parts: [Part]? = nil, photoIDs: [UUID]? = nil, rescueVehicle: Van? = nil) {
         self.id = id; self.vehicleID = vehicleID; self.problem = problem; self.status = status; self.estimateVND = estimateVND; self.branchName = branchName; self.technicianName = technicianName; self.createdAt = createdAt

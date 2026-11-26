@@ -41,7 +41,7 @@ Mỗi trang web giữ phiên đăng nhập riêng, nên một máy có thể m�
 | Method | Path | Ghi chú |
 |---|---|---|
 | GET | `/health` | |
-| GET/PATCH/DELETE | `/me` | PATCH đổi `displayName`; DELETE xóa tài khoản cùng toàn bộ dữ liệu |
+| GET/PATCH/DELETE | `/me` | PATCH đổi `displayName` và/hoặc `phone` (`0`/`+84` + 9–10 số, `""` để xoá); DELETE xóa tài khoản cùng toàn bộ dữ liệu |
 | GET | `/catalog/packages?serviceClass=` | công khai |
 | GET | `/catalog/branches` | công khai |
 | GET/POST | `/vehicles` | xe đầu tiên tự là xe chính |
@@ -55,7 +55,7 @@ Mỗi trang web giữ phiên đăng nhập riêng, nên một máy có thể m�
 | POST | `/bookings/:id/cancel` | |
 | POST | `/ai/chat` | iVehicle AI qua Google Gemini. Server thêm thông tin xe và bảng giá đúng phân khúc vào câu hỏi; tối đa `AI_HOURLY_LIMIT` câu/giờ/người; chỉ ghi số ký tự và token, không lưu nội dung |
 | POST | `/rescue/quote`, `/rescue/requests` | kéo xe: có `latitude/longitude` thì tự tính quãng đường tới chi nhánh gần nhất; phụ phí 22:00–06:00 |
-| GET | `/rescue/requests?status=`, `/rescue/requests/:id` | việc cứu hộ kèm dòng thời gian `events`; khách thấy việc của mình, kỹ thuật viên thấy việc được giao, `staff` thấy tất cả |
+| GET | `/rescue/requests?status=`, `/rescue/requests/:id` | việc cứu hộ kèm dòng thời gian `events`; `technician.phone` và `customer.phone` chỉ có từ `assigned` tới `awaiting_acceptance`; khách thấy việc của mình, kỹ thuật viên thấy việc được giao, `staff` thấy tất cả |
 | GET | `/staff/technicians` | chỉ `staff`, để chọn người giao việc |
 | POST | `/rescue/requests/:id/assign { technicianId, note? }` | chỉ `staff`; giao hoặc đổi người khi việc chưa xuất phát |
 | POST | `/rescue/requests/:id/accept { latitude?, longitude? }` | kỹ thuật viên được giao nhận ca và lên đường |

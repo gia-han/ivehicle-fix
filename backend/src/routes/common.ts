@@ -59,9 +59,14 @@ export function commonRoutes(ctx: Ctx) {
       return reply.status(204).send();
     });
 
-  app.patch("/me", { preHandler: authenticate, schema: { body: { type: "object", additionalProperties: false, required: ["displayName"], properties: { displayName: { type: "string", maxLength: 100 } } } } },
-    async (request: FastifyRequest<{ Body: { displayName: string } }>) =>
-      toUser((await db.query("update users set display_name = $2 where id = $1 returning *", [request.user.id, request.body.displayName.trim()])).rows[0]!));
+  // Vietnamese mobile or landline as typed by the user: 0 or +84, then 9–10 digits; "" clears it.
+  const phone = { type: "string", pattern: "^$|^(0|\\+84)[0-9]{9,10}$" } as const;
+  app.patch("/me", { preHandler: authenticate, schema: { body: { type: "object", additionalProperties: false, minProperties: 1, properties: { displayName: { type: "string", maxLength: 100 }, phone } } } },
+    async (request: FastifyRequest<{ Body: { displayName?: string; phone?: string } }>) => {
+      const { displayName, phone } = request.body;
+      return toUser((await db.query("update users set display_name = coalesce($2, display_name), phone = coalesce($3, phone) where id = $1 returning *",
+        [request.user.id, displayName?.trim() ?? null, phone ?? null])).rows[0]!);
+    });
 
   /** Deletes the account and, through cascades, its vehicles, records, bookings and AI usage rows (App Store guideline 5.1.1(v)). */
   app.delete("/me", { preHandler: authenticate }, async (request, reply) => {

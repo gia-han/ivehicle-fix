@@ -25,7 +25,7 @@ export interface AppOptions {
 
 export type Role = "customer" | "staff" | "warehouse" | "technician" | "admin";
 export type GarageRole = Exclude<Role, "customer">;
-export interface User { id: string; email: string | null; displayName: string; role: Role }
+export interface User { id: string; email: string | null; displayName: string; role: Role; phone: string }
 /** Dispatch (role "staff") and admins see every job and vehicle; technicians only see jobs assigned to them. */
 export const isStaff = (user: User) => user.role === "staff" || user.role === "admin";
 /** The warehouse keeper and admins manage parts and the stock ledger. */
@@ -39,7 +39,9 @@ export class HttpError extends Error {
 export const notFound = () => new HttpError(404, "Không tìm thấy");
 
 // --- row mappers (snake_case rows -> camelCase JSON) ---
-export const toUser = (r: Row): User => ({ id: r.id, email: r.email, displayName: r.display_name, role: r.role });
+export const toUser = (r: Row): User => ({ id: r.id, email: r.email, displayName: r.display_name, role: r.role, phone: r.phone ?? "" });
+/** Statuses in which the owner and the technician can call each other; phones are hidden before assignment and once the job ends. */
+const callable = new Set(["assigned", "en_route", "on_site", "quote_review", "quote_sent", "in_progress", "awaiting_acceptance"]);
 export const toVehicle = (r: Row) => ({
   id: r.id, plateNumber: r.plate_number, vin: r.vin, manufacturer: r.manufacturer, model: r.model, modelYear: r.model_year,
   vehicleType: r.vehicle_type, propulsionType: r.propulsion_type, carSegment: r.car_segment, odometer: r.odometer, isPrimary: r.is_primary,
@@ -65,7 +67,9 @@ export const toJob = (r: Row, events: Row[], parts: Row[], photos: Row[], quotes
     distanceKm: (r.distance_m ?? 0) / 1000, latitude: r.latitude, longitude: r.longitude,
     branch: r.branch_id ? { id: r.branch_id, name: branches.find((b) => b.id === r.branch_id)?.name ?? r.branch_id } : null,
     vehicle: { plateNumber: r.plate_number, manufacturer: r.manufacturer, model: r.model },
-    technician: r.technician_id ? { id: r.technician_id, displayName: r.technician_name || r.technician_email || "Kỹ thuật viên" } : null,
+    technician: r.technician_id ? { id: r.technician_id, displayName: r.technician_name || r.technician_email || "Kỹ thuật viên", phone: callable.has(r.status) && r.technician_phone || null } : null,
+    // Only the owner, the assigned technician and dispatch can see a job, so each side gets the other's number while the job runs.
+    customer: { displayName: r.owner_name || "Khách hàng", phone: callable.has(r.status) && r.owner_phone || null },
     // The van and its position are shown only while the technician is on the way or on site.
     rescueVehicle: (r.status === "en_route" || r.status === "on_site") && r.van_name
       ? { name: r.van_name, plateNumber: r.van_plate, latitude: r.van_latitude, longitude: r.van_longitude, locatedAt: r.van_located_at } : null,
@@ -166,9 +170,9 @@ export function makeContext(app: FastifyInstance, options: AppOptions) {
   }
 
   // --- rescue jobs: dispatch (staff) -> field (technician); the owner follows and can cancel before the technician sets off ---
-  const jobSelect = `select j.*, v.owner_id, v.plate_number, v.manufacturer, v.model, t.display_name as technician_name, t.email as technician_email,
+  const jobSelect = `select j.*, v.owner_id, v.plate_number, v.manufacturer, v.model, t.display_name as technician_name, t.email as technician_email, t.phone as technician_phone, o.display_name as owner_name, o.phone as owner_phone,
       rv.name as van_name, rv.plate_number as van_plate, rv.latitude as van_latitude, rv.longitude as van_longitude, rv.located_at as van_located_at
-    from rescue_requests j join vehicles v on v.id = j.vehicle_id left join users t on t.id = j.technician_id left join rescue_vehicles rv on rv.technician_id = j.technician_id`;
+    from rescue_requests j join vehicles v on v.id = j.vehicle_id join users o on o.id = v.owner_id left join users t on t.id = j.technician_id left join rescue_vehicles rv on rv.technician_id = j.technician_id`;
   const canSee = (user: User, job: Row) => isStaff(user) || job.owner_id === user.id || (user.role === "technician" && job.technician_id === user.id);
   async function jobRow(user: User, id: string, q: Queryable = db) {
     const { rows } = await q.query(`${jobSelect} where j.id = $1`, [id]);

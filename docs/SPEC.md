@@ -59,7 +59,7 @@ Nguồn: `iVehicle/Core/DesignSystem/DesignSystem.swift`.
 ### A1. Đăng nhập [Có]
 Đăng nhập bằng Apple (`POST /auth/apple`). Bản dev có thêm đăng nhập bằng email (`/auth/dev`).
 - [Bỏ] OTP số điện thoại: SMS tốn phí và cần nhà cung cấp riêng. Sign in with Apple đã đủ cho iPhone.
-- [Thiếu] Thu số điện thoại sau lần đăng nhập đầu. Kỹ thuật viên cần số này để gọi khách (xem A5).
+- [Có] Số điện thoại nhập ở Hồ sơ. Màn theo dõi ca nhắc khách thêm số nếu chưa có.
 
 ### A2. Trang chủ [Có]
 Hiển thị xe đang chọn (đổi được xe), nút "Cứu hộ ngay" màu đỏ, thẻ "Cứu hộ đang xử lý", báo giá chờ duyệt, lịch hẹn sắp tới, chi phí gần đây, lối vào iVehicle AI.
@@ -78,7 +78,7 @@ Chọn loại sự cố: không nổ máy, ắc quy, lốp xịt, hết nhiên l
 - **[Có]** Nghiệm thu: "Xác nhận đã xong" hoặc "Vẫn còn vấn đề". Hủy yêu cầu trước khi kỹ thuật viên lên đường.
 - **[Có]** Realtime qua `/rescue/stream` (SSE) và thông báo đẩy APNs.
 - **[Thiếu]** Thanh tiến trình ngang gom các trạng thái thành 5 mốc: Đang tới · Đã tới · Báo giá · Đang sửa · Xong.
-- **[Thiếu]** Thẻ kỹ thuật viên gồm tên, biển số xe cứu hộ và nút **Gọi** (`tel:`). Backend cần trả số điện thoại kỹ thuật viên khi ca ở `assigned` trở đi, và ẩn số khi ca đã kết thúc.
+- **[Có]** Nút **Gọi kỹ thuật viên** (`tel:`). Backend chỉ trả số khi ca ở `assigned` tới `awaiting_acceptance`.
 - **[Thiếu]** Nút **Nhắn tin**, mở màn A6.
 
 ### A6. Nhắn tin với kỹ thuật viên [Thiếu]
@@ -111,7 +111,8 @@ Hiển thị ca được giao cho mình. Kỹ thuật viên nhận ca và lên �
 
 ### B3. Dẫn đường & Đến nơi [Có]
 Mở Apple Maps hoặc Google Maps. App gửi vị trí xe cứu hộ định kỳ. Chỉ ghi "đã tới" được khi trong bán kính 100 m quanh xe khách, nếu xa hơn phải ghi lý do.
-- [Thiếu] Nút Gọi và Nhắn tin cho khách (dùng chung backend với A5/A6).
+- [Có] Nút **Gọi khách** trong chi tiết ca. Kỹ thuật viên nhập số của mình ở mục Thông tin.
+- [Thiếu] Nhắn tin với khách (dùng chung backend với A6).
 
 ### B4. Chẩn đoán & Báo giá [Có]
 Chẩn đoán gồm loại sự cố, khớp biển số, hướng xử lý (sửa tại chỗ · kéo xe · chuyển xưởng · ngoài phạm vi) và ghi chú an toàn. Báo giá gồm tiền công, phụ tùng, phí di chuyển và phí kéo xe; cần có ảnh "hiện trạng" trước khi gửi. Báo giá chuyển cho điều phối duyệt rồi mới tới khách. Có báo giá bổ sung khi đang sửa.
@@ -148,7 +149,7 @@ Kỹ thuật viên xem tồn kho của xe mình lái.
 
 ## Việc cần làm, theo thứ tự
 
-1. **Gọi điện** (A5, B3): database chưa có cột số điện thoại nào. Cần thêm `users.phone` (khách tự nhập; admin nhập cho kỹ thuật viên), rồi trả số của bên kia khi ca đang chạy. Không ghi số vào log hay `audit_log`. Việc nhỏ, giá trị cao nhất.
+1. ~~**Gọi điện**~~ (A5, B3): đã làm. Có `users.phone` (migration 008), mỗi người tự nhập số của mình, và chỉ thấy số của bên kia khi ca đang chạy.
 2. **Thanh tiến trình 5 mốc** (A5): chỉ sửa giao diện iOS.
 3. **Đánh giá sao** (A7): một bảng, một route, một sheet iOS.
 4. **Nhắn tin** (A6, B3, C): việc lớn nhất trong danh sách.

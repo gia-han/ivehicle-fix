@@ -84,4 +84,10 @@ struct DomainTests {
         #expect(price(-5, .car, .towing) == 550_000)
     }
     @Test func ocrMapping() { let value = VehicleRegistrationParser.parse("HONDA 51A-123.45 1HGCM82633A004352"); #expect(value.plateNumber == "51A-123.45"); #expect(value.vin == "1HGCM82633A004352"); #expect(value.manufacturer == "Honda") }
+    @Test func phoneNormalization() {
+        #expect(PhoneNumber.normalized("090 123 4567") == "0901234567")
+        #expect(PhoneNumber.normalized("+84 912.345.678") == "+84912345678")
+        #expect(PhoneNumber.normalized("12345") == nil)
+        #expect(PhoneNumber.normalized("0901234567a") == nil)
+    }
 }

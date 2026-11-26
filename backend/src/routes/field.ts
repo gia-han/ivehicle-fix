@@ -84,7 +84,7 @@ export function fieldRoutes(ctx: Ctx) {
     });
 
   /** Assigned jobs nobody accepted within ACCEPT_TIMEOUT_MS go back to the queue. Runs every 30 s; returns how many it moved. */
-  const system: User = { id: "00000000-0000-0000-0000-000000000000", email: null, displayName: "Hệ thống", role: "admin" };
+  const system: User = { id: "00000000-0000-0000-0000-000000000000", email: null, displayName: "Hệ thống", role: "admin", phone: "" };
   async function expireOffers() {
     const cutoff = new Date(now().getTime() - ACCEPT_TIMEOUT_MS);
     const stale = (await db.query("select id, (select plate_number from vehicles where id = vehicle_id) as plate from rescue_requests where status = 'assigned' and updated_at < $1", [cutoff])).rows;

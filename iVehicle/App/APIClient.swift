@@ -132,7 +132,7 @@ extension CaseIterable {
     }
 }
 
-struct APIUser: Decodable { let id: UUID; let email: String?; let displayName: String; let role: String }
+struct APIUser: Decodable { let id: UUID; let email: String?; let displayName: String; let role: String; let phone: String? } // phone: optional for an older server
 struct APISession: Decodable { let token: String; let user: APIUser }
 
 struct APIVehicle: Codable {
@@ -189,7 +189,7 @@ struct APIBooking: Decodable {
 
 struct APIRescue: Decodable {
     struct Branch: Decodable { let id: String; let name: String }
-    struct Technician: Decodable { let displayName: String }
+    struct Technician: Decodable { let displayName: String; let phone: String? } // phone only while the job runs
     struct Event: Decodable { let status: String; let note: String; let occurredAt: Date }
     struct Part: Decodable { let name: String; let quantity: Int; let totalVnd: Int }
     struct Photo: Decodable { let id: UUID }
@@ -205,7 +205,7 @@ struct APIRescue: Decodable {
                   technicianName: technician?.displayName, createdAt: createdAt, events: events.map { .init(status: $0.status, note: $0.note, occurredAt: $0.occurredAt) },
                   latitude: latitude, longitude: longitude, parts: parts.map { .init(name: $0.name, quantity: $0.quantity, totalVND: Decimal($0.totalVnd)) }, photoIDs: photos.map(\.id),
                   rescueVehicle: rescueVehicle.map { .init(name: $0.name, plateNumber: $0.plateNumber, latitude: $0.latitude, longitude: $0.longitude, locatedAt: $0.locatedAt) })
-        job.etaMinutes = etaMinutes
+        job.etaMinutes = etaMinutes; job.technicianPhone = technician?.phone
         job.quote = currentQuote.map { q in .init(version: q.version, status: q.status, lines: q.lines.map { .init(kind: $0.kind, title: $0.title, quantity: $0.quantity, totalVND: Decimal($0.quantity * $0.unitPriceVnd)) }, totalVND: Decimal(q.totalVnd), note: q.note) }
         job.amountDueVND = amountDueVnd.map { Decimal($0) }; job.paidVND = paidVnd.map { Decimal($0) }; job.paymentStatus = paymentStatus
         return job
