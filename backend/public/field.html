@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>iVehicle Kỹ thuật viên</title>
+<link rel="stylesheet" href="/web/shared.css">
+</head>
+<body>
+<header><h1>iVehicle Kỹ thuật viên</h1><span id="who" class="muted"></span><span id="live" class="muted"></span><button id="logout" hidden>Đăng xuất</button></header>
+<main id="app"></main>
+<div id="toast" class="card" role="status" aria-live="polite"></div>
+<script src="/web/shared.js"></script>
+<script>
+"use strict";
+// --- technician location: sends the van position at most every 15 s while sharing is on ---
+function stopSharing() { if (state.sharing != null) navigator.geolocation.clearWatch(state.sharing); state.sharing = null; }
+function toggleSharing() {
+  if (state.sharing != null) { stopSharing(); return render(); }
+  if (!window.isSecureContext || !navigator.geolocation) return toast("Trình duyệt chỉ cho lấy vị trí qua HTTPS (hoặc localhost).", true);
+  let last = 0;
+  state.sharing = navigator.geolocation.watchPosition(async (pos) => {
+    if (Date.now() - last < 15_000) return;
+    last = Date.now();
+    try { state.vans = [await api("POST", "/rescue-vehicles/mine/location", { latitude: pos.coords.latitude, longitude: pos.coords.longitude })]; render(); } catch (e) { toast(e.message, true); }
+  }, (e) => { toast(`Không lấy được vị trí: ${e.message}`, true); stopSharing(); render(); }, { enableHighAccuracy: true, maximumAge: 10_000 });
+  render();
+}
+
+// Current position for steps that record it (arrival is checked against the scene); resolves to {} when unavailable.
+const here = () => new Promise((done) => {
+  if (!window.isSecureContext || !navigator.geolocation) return done({});
+  navigator.geolocation.getCurrentPosition((p) => done({ latitude: p.coords.latitude, longitude: p.coords.longitude }), () => done({}), { enableHighAccuracy: true, timeout: 8000, maximumAge: 15_000 });
+});
+const optionList = (labels) => Object.entries(labels).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join("");
+const photoInput = (j, stage, label) => `<label class="muted">${label}: <input type="file" accept="image/jpeg,image/png,image/heic" capture="environment" data-photo-for="${esc(j.id)}" data-stage="${stage}"></label>`;
+const stepForm = (j, action, label, field = "") => `<form data-step="${esc(j.id)}" data-action="${action}">${field || `<input name="note" placeholder="Ghi chú (không bắt buộc)" maxlength="500">`}<button class="primary">${label}</button></form>`;
+const partOptions = () => state.stock.map((s) => `<option value="${esc(s.part.id)}" data-price="${s.part.unitPriceVnd}">${esc(s.part.name)} (còn ${s.onHand}) — ${vnd(s.part.unitPriceVnd)}</option>`).join("");
+// Quote: labour, travel and towing amounts plus one part line from the van (the native app allows more lines).
+const quoteForm = (j) => `<form data-quote="${esc(j.id)}"><h3>${j.currentQuote?.status === "approved" ? "Báo giá bổ sung" : "Báo giá"}</h3>
+  <input name="labor" type="number" min="0" step="1000" placeholder="Tiền công (đ)" aria-label="Tiền công"><input name="travel" type="number" min="0" step="1000" placeholder="Phí di chuyển (đ)" aria-label="Phí di chuyển">
+  <input name="towing" type="number" min="0" step="1000" placeholder="Phí kéo xe (đ)" aria-label="Phí kéo xe">
+  ${state.stock.length ? `<select name="partId" aria-label="Phụ tùng"><option value="">— Không dùng phụ tùng —</option>${partOptions()}</select><input name="partQty" type="number" min="1" max="100" value="1" style="width:80px" aria-label="Số lượng phụ tùng">` : ""}
+  <input name="note" placeholder="Ghi chú cho khách" maxlength="500"><button class="primary">Gửi điều phối duyệt</button></form>`;
+
+function actionsFor(j) {
+  switch (j.status) {
+    case "assigned": return stepForm(j, "accept", "Nhận việc & lên đường") + stepForm(j, "decline", "Từ chối", `<input name="reason" required placeholder="Lý do từ chối" maxlength="500">`);
+    case "en_route": return `${j.latitude != null ? `<div class="row"><a class="muted" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${j.latitude},${j.longitude}">Dẫn đường (Google Maps)</a></div>` : ""}`
+      + stepForm(j, "status", "Đã đến", `<input name="note" placeholder="Lý do nếu cách xe hơn 100 m" maxlength="500">`);
+    case "on_site": return `<div class="row">${photoInput(j, "before", "Ảnh hiện trạng (bắt buộc)")}</div>
+      <form data-diagnosis="${esc(j.id)}"><h3>Chẩn đoán</h3><select name="category" aria-label="Nhóm lỗi">${optionList(diagnosisCategories)}</select><select name="resolution" aria-label="Hướng xử lý">${optionList(resolutions)}</select>
+        <input name="note" required placeholder="Kết quả kiểm tra" maxlength="1000"><input name="safetyNote" placeholder="Rủi ro an toàn (nếu có)" maxlength="500">
+        <label class="muted"><input type="checkbox" name="plateConfirmed" checked> Biển số khớp</label><button>Lưu chẩn đoán</button></form>
+      ${j.diagnosis && j.diagnosis.resolution !== "out_of_scope" ? quoteForm(j) : ""}
+      ${stepForm(j, "unresolved", "Không xử lý được", `<input name="reason" required placeholder="Lý do (không liên lạc được khách, ngoài phạm vi…)" maxlength="500">`)}`;
+    case "quote_review": return `<p class="muted">Đang chờ điều phối duyệt báo giá.</p>`;
+    case "quote_sent": return `<p class="muted">Đang chờ khách duyệt báo giá.</p>`;
+    case "in_progress": return `${state.stock.length ? `<form data-part="${esc(j.id)}"><select name="partId" aria-label="Phụ tùng">${partOptions()}</select><input name="quantity" type="number" min="1" max="100" value="1" style="width:80px" aria-label="Số lượng"><button>Ghi phụ tùng</button><button type="button" data-return="${esc(j.id)}">Hoàn về xe</button></form>` : ""}
+      <div class="row">${photoInput(j, "after", "Ảnh sau xử lý (bắt buộc)")}</div>
+      ${stepForm(j, "result", "Bàn giao cho khách", `<input name="note" required placeholder="Báo cáo ngắn: đã làm gì" maxlength="1000">`)}${quoteForm(j)}`;
+    case "awaiting_acceptance": case "completed": return j.paymentStatus === "paid" ? "" : `<form data-payment="${esc(j.id)}"><select name="method" aria-label="Hình thức"><option value="cash">Tiền mặt</option><option value="transfer">Chuyển khoản</option></select>
+      <input name="amountVnd" type="number" min="1" required value="${Math.max(0, j.amountDueVnd - j.paidVnd) || ""}" aria-label="Số tiền"><input name="reference" placeholder="Mã giao dịch (nếu chuyển khoản)" maxlength="100"><button>Ghi đã thu</button></form>`;
+    default: return "";
+  }
+}
+
+function mineView() {
+  const van = state.vans[0];
+  const open = [...state.jobs.values()].filter((j) => !["completed", "cancelled", "unresolved"].includes(j.status) || (j.status === "completed" && j.paymentStatus !== "paid"));
+  return `<div class="card"><h2>${van ? `${esc(van.name)} · ${esc(van.plateNumber)}` : "Chưa được gán xe cứu hộ"}</h2>
+      ${van ? `<div class="row"><button id="share" aria-pressed="${state.sharing != null}">${state.sharing != null ? "Đang chia sẻ vị trí — tắt" : "Chia sẻ vị trí xe"}</button><span class="muted">${van.latitude != null ? `Lần cuối: ${time(van.locatedAt)}` : ""}</span><button id="sos" class="danger">SOS</button></div>
+      <h3>Phụ tùng trên xe</h3>${state.stock.map((s) => `<div class="muted">${esc(s.part.name)}: ${s.onHand}</div>`).join("") || `<div class="muted">Xe chưa có phụ tùng.</div>`}` : `<p class="muted">Liên hệ điều phối để được gán xe.</p>`}</div>
+    ${open.length ? open.map((j) => jobCard(j, actionsFor(j))).join("") : `<div class="card muted">Chưa có việc nào được giao.</div>`}`;
+}
+
+const save = (id) => async (job) => { if (job.technician === undefined) state.jobs.delete(id); else state.jobs.set(id, job); };
+boot({
+  key: "field", title: "kỹ thuật viên", roles: ["technician"], devRoles: ["technician"],
+  tabs: () => [["mine", "Việc của tôi"]],
+  views: { mine: mineView },
+  async load() { [state.vans, state.stock] = await Promise.all([api("GET", "/rescue-vehicles"), api("GET", "/stock")]); },
+  onSignOut: stopSharing,
+  onClick(t) {
+    if (t.id === "share") toggleSharing();
+    if (t.id === "sos" && confirm("Gửi SOS kèm vị trí cho điều phối?")) act(async () => api("POST", "/rescue-vehicles/mine/sos", await here()), "Đã gửi SOS cho điều phối");
+    if (t.dataset.return) {
+      const f = t.closest("form"), v = Object.fromEntries(new FormData(f));
+      act(async () => { await save(t.dataset.return)(await api("POST", `/rescue/requests/${t.dataset.return}/parts/return`, { partId: v.partId, quantity: Number(v.quantity) })); state.stock = await api("GET", "/stock"); }, "Đã hoàn phụ tùng về xe");
+    }
+  },
+  onSubmit(f, v) {
+    const id = f.dataset.step || f.dataset.part || f.dataset.quote || f.dataset.diagnosis || f.dataset.payment;
+    if (f.dataset.step) {
+      const action = f.dataset.action;
+      act(async () => {
+        const body = action === "status" ? { status: "on_site", ...await here(), ...(v.note ? { note: v.note } : {}) } : action === "accept" ? { ...await here(), ...(v.note ? { note: v.note } : {}) } : v;
+        await save(id)(await api("POST", `/rescue/requests/${id}/${action}`, body));
+      }, "Đã cập nhật");
+    } else if (f.dataset.part) act(async () => { await save(id)(await api("POST", `/rescue/requests/${id}/parts`, { partId: v.partId, quantity: Number(v.quantity) })); state.stock = await api("GET", "/stock"); }, "Đã ghi phụ tùng");
+    else if (f.dataset.diagnosis) act(async () => save(id)(await api("POST", `/rescue/requests/${id}/diagnosis`, { category: v.category, resolution: v.resolution, note: v.note, safetyNote: v.safetyNote, plateConfirmed: v.plateConfirmed === "on" })), "Đã lưu chẩn đoán");
+    else if (f.dataset.quote) {
+      const lines = [["labor", "Tiền công", v.labor], ["travel", "Phí di chuyển", v.travel], ["towing", "Phí kéo xe", v.towing]].filter(([, , n]) => Number(n) > 0).map(([kind, title, n]) => ({ kind, title, quantity: 1, unitPriceVnd: Number(n) }));
+      const part = state.stock.find((s) => s.part.id === v.partId);
+      if (part) lines.push({ kind: "part", title: part.part.name, quantity: Number(v.partQty) || 1, unitPriceVnd: part.part.unitPriceVnd });
+      if (!lines.length) return toast("Báo giá cần ít nhất một khoản", true);
+      act(async () => save(id)(await api("POST", `/rescue/requests/${id}/quote`, { lines, ...(v.note ? { note: v.note } : {}) })), "Đã gửi điều phối duyệt");
+    } else if (f.dataset.payment) act(async () => save(id)(await api("POST", `/rescue/requests/${id}/payments`, { method: v.method, amountVnd: Number(v.amountVnd), ...(v.reference ? { reference: v.reference } : {}) })), "Đã ghi thu tiền");
+  },
+  onChange(input) {
+    if (!input.dataset.photoFor || !input.files[0]) return;
+    const file = input.files[0];
+    if (file.size > 5 * 1024 * 1024) return toast("Ảnh tối đa 5 MB", true);
+    act(async () => state.jobs.set(input.dataset.photoFor, await api("POST", `/rescue/requests/${input.dataset.photoFor}/photos?stage=${input.dataset.stage || "during"}`, file, true)), "Đã tải ảnh lên");
+  },
+});
+</script>
+</body>
+</html>

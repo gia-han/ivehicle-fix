@@ -15,6 +15,12 @@ struct ChatMessage: Identifiable, Equatable, Sendable {
 
 /// App state. With an `api` it mirrors the server (the JSON file is then only an offline cache);
 /// without one it runs the bundled offline demo.
+/// Where a tapped push notification takes the user.
+enum PushTarget: Hashable, Identifiable, Sendable {
+    case rescue(UUID), vehicle(UUID)
+    var id: Self { self }
+}
+
 @MainActor @Observable
 final class AppStore {
     enum Session { case signedOut, signedIn }
@@ -26,6 +32,7 @@ final class AppStore {
     var expenses: [Expense] = []
     var activities: [ActivityEvent] = []
     var bookings: [Booking] = []
+    var rescues: [RescueJob] = []
     // shortcut: demo catalogue, replace with the REST repository once the API exists.
     // Prices: mid-points of market ranges checked 10/2026 — see docs/PRICING_SOURCES.md.
     let packages: [ServicePackage] = {
@@ -74,7 +81,7 @@ final class AppStore {
     private let storeURL: URL?
 
     /// Everything the user can change, saved as JSON on the phone. Enum raw values are part of this format.
-    private struct Snapshot: Codable { var selectedVehicleID: UUID?; var vehicles: [Vehicle]; var maintenance: [MaintenanceRecord]; var proposals: [RepairProposal]; var expenses: [Expense]; var activities: [ActivityEvent]; var bookings: [Booking] }
+    private struct Snapshot: Codable { var selectedVehicleID: UUID?; var vehicles: [Vehicle]; var maintenance: [MaintenanceRecord]; var proposals: [RepairProposal]; var expenses: [Expense]; var activities: [ActivityEvent]; var bookings: [Booking]; var rescues: [RescueJob]? } // optional: caches saved before rescue tracking still load
     static var defaultURL: URL { URL.applicationSupportDirectory.appending(path: "iVehicle/store.json") }
 
     /// `storeURL` nil keeps data in memory only (tests, previews).
@@ -87,6 +94,10 @@ final class AppStore {
     }
 
     var isConnected: Bool { api != nil }
+    /// Set when the user taps a push notification; RootView opens it.
+    var pushTarget: PushTarget?
+    /// This iPhone's APNs token (hex), once iOS hands it over.
+    private(set) var deviceToken: String?
     var selectedVehicle: Vehicle? { vehicles.first { $0.id == selectedVehicleID } ?? vehicles.first }
     var nextBooking: Booking? { bookings.filter { $0.startsAt > .now && $0.status != "cancelled" }.min { $0.startsAt < $1.startsAt } }
 
@@ -114,17 +125,42 @@ final class AppStore {
     }
     private func finishSignIn(_ signedIn: APISession) async {
         token = signedIn.token; keychain?.save(signedIn.token); account = signedIn.user; session = .signedIn
+        if let deviceToken { await registerDevice(deviceToken) } // a new account on this phone takes over its notifications
         await refresh()
     }
     func signOut() {
+        // This phone stops getting the account's notifications; best effort, sign-out never waits on the network.
+        if let api, let token, let deviceToken { Task { try? await api.perform("DELETE", "me/devices/\(deviceToken)", token: token) } }
         keychain?.delete(); token = nil; account = nil; session = .signedOut
         guard api != nil else { return }
         // Server data must not outlive the session on this phone.
-        vehicles = []; maintenance = []; proposals = []; expenses = []; activities = []; bookings = []; selectedVehicleID = nil
+        vehicles = []; maintenance = []; proposals = []; expenses = []; activities = []; bookings = []; rescues = []; selectedVehicleID = nil
         if let storeURL { try? FileManager.default.removeItem(at: storeURL) }
     }
     /// Leave the server and use the bundled demo (e.g. when the dev server isn't running).
     func useOfflineDemo() { keychain?.delete(); token = nil; api = nil; seedDemo(); session = .signedIn }
+
+    // MARK: Push notifications
+
+    /// Tells the server where to push this account's notifications (sandbox for Xcode builds, production for TestFlight/App Store).
+    func registerDevice(_ hexToken: String) async {
+        deviceToken = hexToken
+        guard let api, let token else { return }
+        #if DEBUG
+        let environment = "sandbox"
+        #else
+        let environment = "production"
+        #endif
+        try? await api.perform("POST", "me/devices", token: token, body: ["token": hexToken, "environment": environment])
+    }
+
+    /// A tapped notification: reload, then open the rescue job or the vehicle it is about. Local reminders carry no `kind`.
+    func openPush(_ info: [String: String]) {
+        guard let kind = info["kind"] else { return }
+        if kind == "rescue", let id = info["jobId"].flatMap(UUID.init(uuidString:)) { pushTarget = .rescue(id) }
+        else if let id = info["vehicleId"].flatMap(UUID.init(uuidString:)) { pushTarget = .vehicle(id) }
+        Task { await refresh() }
+    }
 
     /// Reloads everything from the server; on network failure keeps the cache and flags `offline`.
     func refresh() async {
@@ -142,11 +178,13 @@ final class AppStore {
                 newActivities += try await api.send("GET", "vehicles/\(id)/activities", token: token, as: [APIActivity].self).map(\.domain)
             }
             let remoteBookings: [APIBooking] = try await api.send("GET", "bookings", token: token)
+            let remoteRescues: [APIRescue] = try await api.send("GET", "rescue/requests", token: token)
             account = me
             vehicles = remote.map { $0.domain(ownerID: me.id) }
             maintenance = newMaintenance; proposals = newProposals; expenses = newExpenses
             activities = newActivities.sorted { $0.occurredAt > $1.occurredAt }
             bookings = remoteBookings.map { $0.domain(packages: packages, branches: branches) }
+            rescues = remoteRescues.map(\.domain)
             if !vehicles.contains(where: { $0.id == selectedVehicleID }) { selectedVehicleID = (vehicles.first(where: \.isPrimary) ?? vehicles.first)?.id }
             offline = false; lastUpdated = .now
             try? save()
@@ -257,20 +295,77 @@ final class AppStore {
         activities.insert(.init(vehicleID: bookings[index].vehicleID, kind: .maintenance, title: "Đã hủy lịch \(bookings[index].code)", detail: bookings[index].package.title), at: 0)
     }
 
-    /// Sends a rescue request; returns the price the server (or, offline, the app) settled on and the branch the car is towed to.
-    func requestRescue(vehicleID: UUID, problem: RescueProblem, latitude: Double?, longitude: Double?, distanceKM: Decimal) async throws -> (estimate: Decimal, branchName: String?) {
-        let result: (estimate: Decimal, branchName: String?)
+    /// Sends a rescue request and starts tracking it; returns the price the server (or, offline, the app) settled on and the branch the car is towed to.
+    func requestRescue(vehicleID: UUID, problem: RescueProblem, latitude: Double?, longitude: Double?, distanceKM: Decimal) async throws -> (estimate: Decimal, branchName: String?, jobID: UUID) {
+        let job: RescueJob
         if let api, let token {
             struct Body: Encodable { let vehicleId: UUID; let problem: String; let latitude: Double?; let longitude: Double?; let distanceKm: Double }
-            let quote: APIRescue = try await api.send("POST", "rescue/requests", token: token, body: Body(vehicleId: vehicleID, problem: problem.apiName, latitude: latitude, longitude: longitude, distanceKm: NSDecimalNumber(decimal: distanceKM).doubleValue))
-            result = (Decimal(quote.estimateVnd), quote.branch?.name)
+            job = try await api.send("POST", "rescue/requests", token: token, body: Body(vehicleId: vehicleID, problem: problem.apiName, latitude: latitude, longitude: longitude, distanceKm: NSDecimalNumber(decimal: distanceKM).doubleValue), as: APIRescue.self).domain
         } else {
             let vehicleType = vehicles.first { $0.id == vehicleID }?.vehicleType ?? .car
             let branch = RescuePricingEngine.needsTowing(problem) ? latitude.flatMap { lat in longitude.flatMap { BranchLocator.nearest(latitude: lat, longitude: $0, in: branches)?.branch } } : nil
-            result = (RescuePricingEngine.estimate(.init(distanceKM: distanceKM, vehicleType: vehicleType, problem: problem, isAfterHours: RescuePricingEngine.isAfterHours(.now))), branch?.name)
+            job = RescueJob(vehicleID: vehicleID, problem: problem, estimateVND: RescuePricingEngine.estimate(.init(distanceKM: distanceKM, vehicleType: vehicleType, problem: problem, isAfterHours: RescuePricingEngine.isAfterHours(.now))), branchName: branch?.name, latitude: latitude, longitude: longitude)
         }
-        activities.insert(.init(vehicleID: vehicleID, kind: .rescue, title: "Yêu cầu cứu hộ", detail: result.branchName.map { "\(problem.rawValue) · kéo về \($0)" } ?? problem.rawValue), at: 0)
-        return result
+        rescues.insert(job, at: 0)
+        activities.insert(.init(vehicleID: vehicleID, kind: .rescue, title: "Yêu cầu cứu hộ", detail: job.branchName.map { "\(problem.rawValue) · kéo về \($0)" } ?? problem.rawValue), at: 0)
+        return (job.estimateVND, job.branchName, job.id)
+    }
+
+    /// Reloads one rescue job (its status and timeline) without a full refresh; used while its screen is open.
+    func refreshRescue(_ id: UUID) async {
+        guard let api, let token, let index = rescues.firstIndex(where: { $0.id == id }),
+              let job = try? await api.send("GET", "rescue/requests/\(id.uuidString.lowercased())", token: token, as: APIRescue.self).domain else { return }
+        rescues[index] = job
+    }
+
+    /// Keeps rescue jobs current from the server's live stream for as long as the calling task runs; after a drop it catches up, then reconnects.
+    private struct Notice: Decodable { let notice: String }
+    func followRescues() async {
+        while !Task.isCancelled, let api, let token {
+            do {
+                for try await payload in try await api.events("rescue/stream", token: token) {
+                    // The garage changed a booking, quote or service record: reload so the app shows it now.
+                    if (try? JSONDecoder().decode(Notice.self, from: payload)) != nil { await refresh(); continue }
+                    guard let job = try? APIClient.decoder.decode(APIRescue.self, from: payload).domain else { continue }
+                    if let index = rescues.firstIndex(where: { $0.id == job.id }) { rescues[index] = job } else { rescues.insert(job, at: 0) }
+                }
+            } catch {}
+            try? await Task.sleep(for: .seconds(15))
+            guard !Task.isCancelled else { return }
+            await refresh() // catch up on anything missed while disconnected
+        }
+    }
+
+    /// A scene photo of a rescue job (JPEG/PNG/HEIC bytes); photos need the session, so they can't load from a plain URL.
+    func rescuePhoto(job: UUID, photo: UUID) async throws -> Data {
+        guard let api, let token else { throw APIError(status: 0, message: "Cần kết nối máy chủ để xem ảnh") }
+        return try await api.data("rescue/requests/\(job.uuidString.lowercased())/photos/\(photo.uuidString.lowercased())", token: token)
+    }
+
+    func cancelRescue(_ id: UUID, reason: String = "") async throws {
+        guard let index = rescues.firstIndex(where: { $0.id == id }) else { return }
+        if let api, let token {
+            struct Body: Encodable { let note: String }
+            rescues[index] = try await api.send("POST", "rescue/requests/\(id.uuidString.lowercased())/cancel", token: token, body: Body(note: reason), as: APIRescue.self).domain
+        } else {
+            rescues[index].status = "cancelled"; rescues[index].events.append(.init(status: "cancelled", note: reason))
+        }
+        activities.insert(.init(vehicleID: rescues[index].vehicleID, kind: .rescue, title: "Đã hủy yêu cầu cứu hộ", detail: reason.isEmpty ? rescues[index].problem.rawValue : reason), at: 0)
+    }
+
+    /// Approves or rejects the rescue quote dispatch sent; approving lets the technician start the paid work.
+    func decideRescueQuote(_ id: UUID, approve: Bool, note: String = "") async throws {
+        try await rescueAction(id, "quote/decision", ["approve": .bool(approve), "note": .string(note)])
+    }
+    /// Accepts the finished work, or sends it back with what is still wrong.
+    func acceptRescue(_ id: UUID, accept: Bool, note: String = "") async throws {
+        try await rescueAction(id, "acceptance", ["accept": .bool(accept), "note": .string(note)])
+    }
+    private enum Field: Encodable { case bool(Bool), string(String); func encode(to encoder: Encoder) throws { var c = encoder.singleValueContainer(); switch self { case .bool(let b): try c.encode(b); case .string(let s): try c.encode(s) } } }
+    private func rescueAction(_ id: UUID, _ action: String, _ body: [String: Field]) async throws {
+        guard let api, let token else { throw APIError(status: 0, message: "Cần kết nối máy chủ iVehicle") }
+        guard let index = rescues.firstIndex(where: { $0.id == id }) else { return }
+        rescues[index] = try await api.send("POST", "rescue/requests/\(id.uuidString.lowercased())/\(action)", token: token, body: body, as: APIRescue.self).domain
     }
 
     /// Asks iVehicle AI. The server adds this vehicle's data and price list and holds the Gemini key; offline it answers with a demo reply.
@@ -291,14 +386,14 @@ final class AppStore {
     func save() throws {
         guard let storeURL else { return }
         try FileManager.default.createDirectory(at: storeURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try JSONEncoder().encode(Snapshot(selectedVehicleID: selectedVehicleID, vehicles: vehicles, maintenance: maintenance, proposals: proposals, expenses: expenses, activities: activities, bookings: bookings)).write(to: storeURL, options: [.atomic, .completeFileProtection])
+        try JSONEncoder().encode(Snapshot(selectedVehicleID: selectedVehicleID, vehicles: vehicles, maintenance: maintenance, proposals: proposals, expenses: expenses, activities: activities, bookings: bookings, rescues: rescues)).write(to: storeURL, options: [.atomic, .completeFileProtection])
     }
 
     private func loadCache() -> Bool {
         guard let storeURL, let data = try? Data(contentsOf: storeURL) else { return false }
         do {
             let saved = try JSONDecoder().decode(Snapshot.self, from: data)
-            selectedVehicleID = saved.selectedVehicleID; vehicles = saved.vehicles; maintenance = saved.maintenance; proposals = saved.proposals; expenses = saved.expenses; activities = saved.activities; bookings = saved.bookings
+            selectedVehicleID = saved.selectedVehicleID; vehicles = saved.vehicles; maintenance = saved.maintenance; proposals = saved.proposals; expenses = saved.expenses; activities = saved.activities; bookings = saved.bookings; rescues = saved.rescues ?? []
             return true
         } catch {
             // Keep the unreadable file so the next save can't overwrite the user's data.
@@ -316,6 +411,6 @@ final class AppStore {
         proposals = [.init(vehicleID: car.id, component: "Bộ phanh trước", condition: "Mòn", severity: .attention, recommendation: "Thay thế", lines: [.init(title: "Má phanh trước chính hãng", kind: .part, unitPriceVND: 750_000), .init(title: "Công thay má phanh", kind: .labor, unitPriceVND: 100_000), .init(title: "VAT 8%", kind: .tax, unitPriceVND: 68_000)])]
         expenses = [.init(vehicleID: car.id, title: "Bảo dưỡng định kỳ", amountVND: 650_000, date: longAgo)]
         activities = [.init(vehicleID: car.id, kind: .maintenance, title: "Bảo dưỡng định kỳ", detail: "Thay dầu động cơ và lọc dầu", occurredAt: longAgo)]
-        bookings = []
+        bookings = []; rescues = []
     }
 }

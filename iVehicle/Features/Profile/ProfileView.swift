@@ -6,6 +6,7 @@ struct ProfileView: View {
     @AppStorage("maintenanceReminders") private var remindersOn = false
     @State private var name = ""
     @State private var remindersBlocked = false
+    @FocusState private var nameFocused: Bool
 
     var body: some View {
         List {
@@ -13,8 +14,8 @@ struct ProfileView: View {
                 if let account = store.account {
                     LabeledContent("Email", value: account.email ?? "Ẩn qua Apple")
                     HStack {
-                        TextField("Tên hiển thị", text: $name).textContentType(.name)
-                        Button("Lưu") { Task { await store.attempt { try await store.updateDisplayName(name) } } }
+                        TextField("Tên hiển thị", text: $name).textContentType(.name).focused($nameFocused).submitLabel(.done)
+                        Button("Lưu") { nameFocused = false; Task { await store.attempt { try await store.updateDisplayName(name) } } }
                             .buttonStyle(.bordered).disabled(name.trimmingCharacters(in: .whitespaces) == account.displayName)
                     }
                 } else {
@@ -24,13 +25,15 @@ struct ProfileView: View {
             Section {
                 Picker("Giao diện", selection: $appearance) { Text("Hệ thống").tag("system"); Text("Sáng").tag("light"); Text("Tối").tag("dark") }
                 Toggle(isOn: $remindersOn) { Label("Nhắc lịch bảo dưỡng", systemImage: "bell.badge") }
-                if remindersBlocked { Text("Thông báo đang bị tắt cho iVehicle. Bật lại trong Cài đặt > Thông báo > iVehicle.").font(.iv(.footnote)).foregroundStyle(IVColor.accentText) }
+                if remindersBlocked { Text("Thông báo đang bị tắt cho iVehicle. Bật lại trong Cài đặt > Thông báo > iVehicle.").font(.iv(.footnote)).foregroundStyle(IVColor.accentText); OpenSettingsButton() }
             } header: { Text("Ứng dụng") } footer: { Text("Nhắc trước 7 ngày và đúng ngày đến hạn, lúc 9:00. Mốc theo km không hẹn giờ được nên được ghi trong nội dung nhắc.") }
             Section { NavigationLink { PrivacyView() } label: { Label("Quyền riêng tư & dữ liệu", systemImage: "hand.raised") } }
             Section { Button("Đăng xuất", role: .destructive) { store.signOut() } }
             Section { Text("iVehicle \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "") · \(store.isConnected ? "Đã kết nối máy chủ" : "Chế độ demo offline")").font(.iv(.caption)).foregroundStyle(.secondary) }
         }
+        .scrollDismissesKeyboard(.immediately)
         .navigationTitle("Cá nhân")
+        .sensoryFeedback(.success, trigger: store.account?.displayName)
         .onAppear { name = store.account?.displayName ?? "" }
         .onChange(of: store.account?.displayName) { _, new in name = new ?? "" }
         .onChange(of: remindersOn) { _, on in

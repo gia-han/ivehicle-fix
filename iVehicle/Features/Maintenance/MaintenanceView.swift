@@ -9,7 +9,8 @@ struct MaintenanceView: View {
 
     var body: some View {
         List {
-            if records.isEmpty { IVEmptyState(icon: "wrench", title: "Chưa có bảo dưỡng", detail: "Thêm lịch sử để tính kỳ tiếp theo.") }
+            if vehicleID == nil { AddFirstVehiclePrompt(detail: "Thêm xe để ghi lịch sử và nhận nhắc bảo dưỡng.").listRowInsets(.init()).listRowBackground(Color.clear) }
+            else if records.isEmpty { IVEmptyState(icon: "wrench", title: "Chưa có bảo dưỡng", detail: "Thêm lịch sử để tính kỳ tiếp theo.") }
             ForEach(records) { record in
                 VStack(alignment: .leading, spacing: 8) {
                     HStack { Text(record.title).font(.iv(.headline)); Spacer(); Text(record.costVND.formatted(.currency(code: "VND"))).font(.iv(.subheadline)) }
@@ -49,6 +50,7 @@ struct AddMaintenanceView: View {
             }
             Section { Stepper("Mỗi \(intervalDays) ngày", value: $intervalDays, in: 30...730, step: 30); Stepper("Hoặc mỗi \(intervalKilometres.formatted()) km", value: $intervalKilometres, in: 1_000...40_000, step: 1_000) } header: { Text("Chu kỳ") } footer: { Text("Đến hạn khi chạm mốc nào trước.") }
         }
+        .scrollDismissesKeyboard(.immediately)
         .navigationTitle("Thêm bảo dưỡng").navigationBarTitleDisplayMode(.inline)
         .onAppear { odometer = odometer ?? store.vehicles.first { $0.id == vehicleID }?.odometer }
         .toolbar {

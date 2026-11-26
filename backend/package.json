@@ -6,6 +6,9 @@
     "start": "node src/server.ts",
     "dev": "node --watch --env-file-if-exists=.env src/server.ts",
     "test": "node --test test/",
+    "test:customer": "node --test test/customer.test.ts",
+    "test:field": "node --test test/field.test.ts",
+    "test:console": "node --test test/console.test.ts",
     "typecheck": "tsc --noEmit"
   },
   "type": "module",

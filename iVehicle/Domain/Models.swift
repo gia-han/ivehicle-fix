@@ -63,6 +63,37 @@ public struct RepairProposal: Identifiable, Codable, Hashable, Sendable {
 public struct Expense: Identifiable, Codable, Hashable, Sendable { public var id = UUID(); public var vehicleID: UUID; public var title: String; public var amountVND: Decimal; public var date: Date; public init(vehicleID: UUID, title: String, amountVND: Decimal, date: Date = .now) { self.vehicleID = vehicleID; self.title = title; self.amountVND = amountVND; self.date = date } }
 
 public enum RescueProblem: String, Codable, CaseIterable, Sendable { case wontStart = "Xe không khởi động", battery = "Ắc quy", flatTire = "Lốp xịt", outOfFuel = "Hết nhiên liệu", evDepleted = "Hết pin EV", accident = "Tai nạn", towing = "Kéo xe", locked = "Khóa xe", other = "Khác" }
+/// A rescue request as dispatch and the technician move it along; `events` is its timeline, oldest first.
+/// `status` is the server's: requested, assigned, en_route, on_site, quote_review, quote_sent, in_progress, awaiting_acceptance, completed, unresolved, cancelled.
+public struct RescueJob: Identifiable, Codable, Hashable, Sendable {
+    public struct Event: Codable, Hashable, Sendable { public var status: String; public var note: String; public var occurredAt: Date; public init(status: String, note: String = "", occurredAt: Date = .now) { self.status = status; self.note = note; self.occurredAt = occurredAt } }
+    public var id: UUID; public var vehicleID: UUID; public var problem: RescueProblem; public var status: String; public var estimateVND: Decimal
+    public struct Part: Codable, Hashable, Sendable { public var name: String; public var quantity: Int; public var totalVND: Decimal; public init(name: String, quantity: Int, totalVND: Decimal) { self.name = name; self.quantity = quantity; self.totalVND = totalVND } }
+    /// The van coming to help; the server only sends it while the technician is on the way or on site.
+    public struct Van: Codable, Hashable, Sendable { public var name: String; public var plateNumber: String; public var latitude: Double?; public var longitude: Double?; public var locatedAt: Date?; public init(name: String, plateNumber: String, latitude: Double?, longitude: Double?, locatedAt: Date?) { self.name = name; self.plateNumber = plateNumber; self.latitude = latitude; self.longitude = longitude; self.locatedAt = locatedAt } }
+    public var branchName: String?; public var technicianName: String?; public var createdAt: Date; public var events: [Event]
+    // Optional so jobs saved before field work existed still decode.
+    public var latitude: Double?; public var longitude: Double?; public var parts: [Part]?; public var photoIDs: [UUID]?; public var rescueVehicle: Van?
+    /// The quote dispatch sent (or the one the customer already decided); its lines are what the customer pays for.
+    public struct Quote: Codable, Hashable, Sendable {
+        public struct Line: Codable, Hashable, Sendable { public var kind: String; public var title: String; public var quantity: Int; public var totalVND: Decimal; public init(kind: String, title: String, quantity: Int, totalVND: Decimal) { self.kind = kind; self.title = title; self.quantity = quantity; self.totalVND = totalVND } }
+        public var version: Int; public var status: String; public var lines: [Line]; public var totalVND: Decimal; public var note: String
+        public init(version: Int, status: String, lines: [Line], totalVND: Decimal, note: String = "") { self.version = version; self.status = status; self.lines = lines; self.totalVND = totalVND; self.note = note }
+    }
+    // Optional: added with the full field workflow; older cached jobs decode without them.
+    public var etaMinutes: Int?; public var quote: Quote?; public var amountDueVND: Decimal?; public var paidVND: Decimal?; public var paymentStatus: String?
+    public init(id: UUID = UUID(), vehicleID: UUID, problem: RescueProblem, status: String = "requested", estimateVND: Decimal, branchName: String? = nil, technicianName: String? = nil, createdAt: Date = .now, events: [Event]? = nil,
+                latitude: Double? = nil, longitude: Double? = nil, parts: [Part]? = nil, photoIDs: [UUID]? = nil, rescueVehicle: Van? = nil) {
+        self.id = id; self.vehicleID = vehicleID; self.problem = problem; self.status = status; self.estimateVND = estimateVND; self.branchName = branchName; self.technicianName = technicianName; self.createdAt = createdAt
+        self.events = events ?? [Event(status: status, occurredAt: createdAt)]
+        self.latitude = latitude; self.longitude = longitude; self.parts = parts; self.photoIDs = photoIDs; self.rescueVehicle = rescueVehicle
+    }
+    public var isOpen: Bool { !["completed", "cancelled", "unresolved"].contains(status) }
+    /// The technician's hand-over report, shown when the customer is asked to accept the work.
+    public var resultNote: String? { events.last { $0.status == "awaiting_acceptance" }?.note }
+    /// Same rule as the server: the owner can cancel until a technician is on the way.
+    public var canCancel: Bool { status == "requested" || status == "assigned" }
+}
 public struct RescuePriceInput: Sendable { public var distanceKM: Decimal; public var vehicleType: VehicleType; public var problem: RescueProblem; public var isAfterHours: Bool; public init(distanceKM: Decimal, vehicleType: VehicleType, problem: RescueProblem, isAfterHours: Bool) { self.distanceKM = distanceKM; self.vehicleType = vehicleType; self.problem = problem; self.isAfterHours = isAfterHours } }
 
 public struct ActivityEvent: Identifiable, Codable, Hashable, Sendable { public enum Kind: String, Codable, CaseIterable, Sendable { case maintenance, repair, rescue, payment, ai }; public var id = UUID(); public var vehicleID: UUID; public var kind: Kind; public var title: String; public var detail: String; public var occurredAt: Date; public init(vehicleID: UUID, kind: Kind, title: String, detail: String, occurredAt: Date = .now) { self.vehicleID = vehicleID; self.kind = kind; self.title = title; self.detail = detail; self.occurredAt = occurredAt } }

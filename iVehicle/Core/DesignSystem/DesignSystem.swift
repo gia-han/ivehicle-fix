@@ -152,3 +152,9 @@ struct RescueButton: View {
     var action: () -> Void
     var body: some View { Button(action: action) { Label("Cứu hộ ngay", systemImage: "sos").font(.iv(.headline, .heavy)).foregroundStyle(.white).frame(maxWidth: .infinity).padding(.vertical, 14).ivBrutal(IVColor.sos, radius: IVRadius.control) }.buttonStyle(.ivPressable).accessibilityHint("Mở quy trình yêu cầu cứu hộ") }
 }
+
+/// Opens this app's page in the Settings app (permissions the user turned off).
+struct OpenSettingsButton: View {
+    @Environment(\.openURL) private var openURL
+    var body: some View { Button { if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) } } label: { Label("Mở Cài đặt", systemImage: "gear") } }
+}

@@ -10,6 +10,8 @@ struct BookingFlowView: View {
     @State private var slot: Date?
     @State private var booked: Booking?
     @State private var sending = false
+    /// Opened from a branch on the map: that branch is already picked in step 2.
+    init(branch: ServiceBranch? = nil) { _branch = State(initialValue: branch) }
 
     private var days: [Date] { (0..<7).compactMap { Calendar.current.date(byAdding: .day, value: $0, to: Calendar.current.startOfDay(for: .now)) } }
     private var slots: [Date] { branch.map { BookingScheduler.slots(on: day, at: $0) } ?? [] }
@@ -18,7 +20,7 @@ struct BookingFlowView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 if let booked {
-                    ContentUnavailableView { Label { Text("Đã gửi yêu cầu đặt lịch").font(.iv(.title2, .black)) } icon: { Image(systemName: "checkmark.seal.fill").foregroundStyle(IVColor.success).symbolEffect(.bounce, options: .nonRepeating, value: booked.id) } } description: { Text("Mã \(booked.code) · \(booked.startsAt.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened, locale: .vi)))\nBản demo cục bộ: lịch hẹn chưa được gửi tới chi nhánh.") }.transition(.scale(scale: 0.9).combined(with: .opacity))
+                    ContentUnavailableView { Label { Text("Đã gửi yêu cầu đặt lịch").font(.iv(.title2, .black)) } icon: { Image(systemName: "checkmark.seal.fill").foregroundStyle(IVColor.success).symbolEffect(.bounce, options: .nonRepeating, value: booked.id) } } description: { Text("Mã \(booked.code) · \(booked.startsAt.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened, locale: .vi)))\n\(store.isConnected ? "Chi nhánh sẽ xác nhận lịch hẹn với bạn." : "Bản demo cục bộ: lịch hẹn chưa được gửi tới chi nhánh.")") }.transition(.scale(scale: 0.9).combined(with: .opacity))
                     BookingRow(booking: booked)
                 } else {
                     StepIndicator(step: step) { if $0 < step { step = $0 } }
@@ -51,6 +53,7 @@ struct BookingFlowView: View {
     private var packageStep: some View {
         VStack(alignment: .leading, spacing: 12) {
             IVSectionHeader(title: "Chọn gói dịch vụ")
+            if store.selectedVehicle == nil { AddFirstVehiclePrompt(detail: "Bảng giá tùy loại xe. Thêm xe để chọn gói dịch vụ.") }
             if let vehicle = store.selectedVehicle { Text("Bảng giá cho \(vehicle.serviceClass.title) · \(vehicle.manufacturer) \(vehicle.model)").font(.iv(.subheadline)).foregroundStyle(.secondary) }
             ForEach(store.selectedVehicle.map(store.packages(for:)) ?? []) { item in
                 Button { package = item } label: { PackageCard(package: item, selected: package == item) }.buttonStyle(.plain)

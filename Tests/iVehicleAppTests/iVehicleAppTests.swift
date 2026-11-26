@@ -49,6 +49,21 @@ struct iVehicleAppTests {
         #expect(reopened.activities.count == store.activities.count)
     }
 
+    @Test func offlineRescueIsTrackedCancelledAndKept() async throws {
+        let url = FileManager.default.temporaryDirectory.appending(path: "ivehicle-\(UUID().uuidString)/store.json")
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        let store = AppStore(storeURL: url)
+        let car = try #require(store.selectedVehicle)
+        let result = try await store.requestRescue(vehicleID: car.id, problem: .battery, latitude: nil, longitude: nil, distanceKM: 0)
+        let job = try #require(store.rescues.first)
+        #expect(job.id == result.jobID && job.status == "requested" && job.events.map(\.status) == ["requested"] && job.canCancel)
+
+        try await store.cancelRescue(job.id, reason: "Tự nổ máy được")
+        #expect(store.rescues.first?.isOpen == false && store.rescues.first?.events.map(\.status) == ["requested", "cancelled"])
+        try store.save()
+        #expect(AppStore(storeURL: url).rescues.first?.status == "cancelled")
+    }
+
     @Test func unreadableSaveIsKeptAside() throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: "ivehicle-\(UUID().uuidString)")
         let url = folder.appending(path: "store.json")

@@ -8,6 +8,8 @@ export type ServiceClass = "motorbike" | "electricMotorbike" | "carAB" | "carCD"
 export type RescueProblem = "wontStart" | "battery" | "flatTire" | "outOfFuel" | "evDepleted" | "accident" | "towing" | "locked" | "other";
 export const rescueProblems: RescueProblem[] = ["wontStart", "battery", "flatTire", "outOfFuel", "evDepleted", "accident", "towing", "locked", "other"];
 
+/** Same wording as ServiceClass.title in the app. */
+export const serviceClassTitle: Record<ServiceClass, string> = { motorbike: "Xe máy xăng", electricMotorbike: "Xe máy điện", carAB: "Ô tô hạng A–B", carCD: "Ô tô hạng C–D", carSUV: "SUV & xe sang" };
 export interface ServicePackage { id: string; title: string; detail: string; priceVnd: number; serviceClass: ServiceClass }
 export interface Branch { id: string; name: string; address: string; openingHour: number; closingHour: number; latitude: number; longitude: number }
 

@@ -1,0 +1,614 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>iVehicle Gara</title>
+<link rel="stylesheet" href="/web/console.css">
+</head>
+<body>
+<header>
+  <h1>iVehicle <span class="role" id="role"></span></h1>
+  <div id="tabs"></div>
+  <div class="who"><span id="live"></span><span id="who"></span><button id="logout" class="small" hidden>Đăng xuất</button></div>
+</header>
+<main id="app"></main>
+<div id="toast" role="status" aria-live="polite"></div>
+<script src="/web/shared.js"></script>
+<script>
+"use strict";
+// One console, three workspaces: dispatch (role "staff"), warehouse, admin (all of them plus accounts and the audit log).
+// shortcut: fixed "running low" levels for every part; replace with per-part minimums once the warehouse sets them.
+const LOW = { van: 1, branch: 3 };
+const LATE_MINUTES = 15; // a request waiting longer than this for dispatch is flagged
+const reasons = { receive: "Nhập kho", transfer: "Chuyển kho", writeOff: "Xuất hủy", consume: "Dùng cho việc", return: "Hoàn về xe" };
+const actions = { "account.invite": "Cấp quyền và mã đăng nhập", "account.revoke": "Thu hồi quyền", "job.cancel": "Hủy việc cứu hộ", "stock.writeOff": "Xuất hủy phụ tùng", "booking.cancel": "Hủy lịch hẹn",
+  "quote.approve_on_behalf": "Duyệt báo giá thay khách", "quote.reject_on_behalf": "Từ chối báo giá thay khách", "acceptance.accept_on_behalf": "Nghiệm thu thay khách",
+  "acceptance.reject_on_behalf": "Báo chưa ổn thay khách", "payment.confirm": "Đối soát khoản thu", "sos.resolve": "Đóng cảnh báo SOS" };
+const methods = { cash: "Tiền mặt", transfer: "Chuyển khoản" };
+const bookingStatus = { requested: ["Chờ xác nhận", "s-requested"], confirmed: ["Đã xác nhận", "s-assigned"], completed: ["Hoàn tất", "s-completed"], cancelled: ["Đã hủy", ""] };
+const decisions = { pending: ["Chờ khách duyệt", "s-requested"], approved: ["Khách đã duyệt", "s-completed"], declined: ["Khách từ chối", ""] };
+const severities = { good: ["Tốt", "s-completed"], monitor: ["Theo dõi", "s-assigned"], attention: ["Cần chú ý", "s-requested"], critical: ["Nguy cấp", "sev-critical"] };
+const lineKinds = { part: "Phụ tùng", labor: "Công thợ", serviceFee: "Phí dịch vụ", tax: "Thuế" };
+const vehicleTypes = { car: "Ô tô", motorcycle: "Xe máy", electric: "Xe máy điện" };
+const OPEN = ["requested", "assigned", "en_route", "on_site", "quote_review", "quote_sent", "in_progress", "awaiting_acceptance"];
+const ACTIVE = ["assigned", "en_route", "on_site", "quote_review", "quote_sent", "in_progress"]; // the technician is busy with it
+const NEEDS_DISPATCH = ["requested", "quote_review"]; // waiting on dispatch: sorted first in the queue
+Object.assign(state, { sos: [], bookings: [], bookingFilter: "todo", bookingBranch: "", vehicleQuery: "", vehicleResults: [], vehicle: null, vdetail: null, vtab: "quotes", quoteLines: 1, draft: {}, techs: [], parts: [], movements: [], users: [], audit: [], invite: null, inviting: false, queue: "open", selected: null, pickTech: null, stockQuery: "", ledger: "all", moveKind: "transfer", prefill: null });
+
+const role = () => state.me?.role;
+const dispatches = () => ["staff", "admin"].includes(role()), keepsStock = () => ["warehouse", "admin"].includes(role());
+const minutes = (d) => Math.round((Date.now() - new Date(d)) / 60000);
+const ago = (d) => { const m = minutes(d); return m < 1 ? "vừa xong" : m < 60 ? `${m} phút trước` : m < 1440 ? `${Math.floor(m / 60)} giờ trước` : time(d); };
+const isToday = (d) => new Date(d).toDateString() === new Date().toDateString();
+const km = (aLat, aLon, bLat, bLon) => { const r = Math.PI / 180, x = Math.sin((bLat - aLat) * r / 2) ** 2 + Math.cos(aLat * r) * Math.cos(bLat * r) * Math.sin((bLon - aLon) * r / 2) ** 2; return 12742 * Math.asin(Math.sqrt(x)); };
+const shortBranch = (name) => name.replace(/^iVehicle /, "");
+const locationName = (loc) => loc.startsWith("branch:") ? (state.branches.find((b) => `branch:${b.id}` === loc)?.name ?? loc) : (state.vans.find((v) => `van:${v.id}` === loc)?.name ?? "Xe cứu hộ");
+const locations = () => [...state.branches.map((b) => [`branch:${b.id}`, shortBranch(b.name)]), ...state.vans.map((v) => [`van:${v.id}`, v.name])];
+const options = (list, selected, blank) => `${blank ? `<option value="">${blank}</option>` : ""}${list.map(([v, label]) => `<option value="${esc(v)}" ${v === selected ? "selected" : ""}>${esc(label)}</option>`).join("")}`;
+const tag = ([label, cls]) => `<span class="pill ${cls}">${esc(label)}</span>`;
+const pill = (status) => `<span class="pill s-${esc(status)}">${esc(statuses[status] ?? status)}</span>`;
+const empty = (title, text = "") => `<div class="empty"><b>${esc(title)}</b>${esc(text)}</div>`;
+/** Technician id -> their job in progress. */
+const busyTechs = () => new Map([...state.jobs.values()].filter((j) => ACTIVE.includes(j.status) && j.technician).map((j) => [j.technician.id, j]));
+const onHand = (partId, loc) => state.stock.find((s) => s.part.id === partId && s.location === loc)?.onHand ?? 0;
+const isLow = (loc, n) => n > 0 && n <= (loc.startsWith("van:") ? LOW.van : LOW.branch);
+
+// ---------- dispatch ----------
+function queues() {
+  const all = [...state.jobs.values()], age = (a, b) => new Date(a.createdAt) - new Date(b.createdAt);
+  return {
+    open: all.filter((j) => OPEN.includes(j.status)).sort((a, b) => NEEDS_DISPATCH.includes(b.status) - NEEDS_DISPATCH.includes(a.status) || age(a, b)),
+    waiting: all.filter((j) => j.status === "requested").sort(age),
+    closed: all.filter((j) => !OPEN.includes(j.status)).sort((a, b) => age(b, a)),
+  };
+}
+
+function dispatchView() {
+  const lists = queues(), jobs = lists[state.queue];
+  if (!jobs.some((j) => j.id === state.selected)) { state.selected = jobs[0]?.id ?? null; state.pickTech = null; }
+  const job = state.jobs.get(state.selected);
+  const tab = (k, label, n) => `<button data-queue="${k}" aria-pressed="${state.queue === k}">${label}${n != null ? ` · ${n}` : ""}</button>`;
+  const late = lists.waiting.filter((j) => minutes(j.createdAt) > LATE_MINUTES).length;
+  return `${sosBanner()}<div class="board">
+    <section class="panel" aria-label="Hàng đợi yêu cầu">
+      <div class="ph"><h2>Hàng đợi</h2>${late ? `<span class="end pill s-requested">${late} chờ quá ${LATE_MINUTES} phút</span>` : ""}</div>
+      <div class="bar"><div class="seg">${tab("open", "Đang mở", lists.open.length)}${tab("waiting", "Chờ giao", lists.waiting.length)}${tab("closed", "Đã đóng")}</div></div>
+      ${jobs.length ? `<ul class="queue scroll" id="queue" data-scroll>${jobs.map(queueItem).join("")}</ul>`
+        : empty(state.queue === "closed" ? "Chưa có việc đã đóng" : "Không có yêu cầu nào đang chờ", state.queue === "closed" ? "" : "Yêu cầu mới từ app khách sẽ hiện ở đây ngay khi được gửi.")}
+    </section>
+    <section class="panel" aria-label="Bản đồ">
+      <div class="ph"><h2>Bản đồ</h2><span class="end muted">${state.vans.filter((v) => v.latitude != null).length}/${state.vans.length} xe đang báo vị trí</span></div>
+      <div class="map">${mapSvg(job)}</div>
+      <div class="legend"><span><i class="lj"></i>Chờ giao</span><span><i class="la"></i>Đang xử lý</span><span><i class="lv"></i>Xe cứu hộ</span><span><i class="lb"></i>Chi nhánh</span></div>
+    </section>
+    <section class="panel" aria-label="Chi tiết việc">${job ? jobPanel(job) : `<div class="ph"><h2>Chi tiết việc</h2></div>${empty("Chọn một việc", "Bấm vào việc trong hàng đợi hoặc trên bản đồ.")}`}</section>
+  </div>`;
+}
+
+function sosBanner() {
+  if (!state.sos.length) return "";
+  return `<section class="panel sos" role="alert" aria-label="Cảnh báo SOS"><div class="ph"><h2>SOS · ${state.sos.length}</h2></div>
+    <ul class="sos-list">${state.sos.map((a) => `<li><span><b>${esc(a.technician.displayName)}</b>${a.vanName ? ` · ${esc(a.vanName)}` : ""} · ${ago(a.createdAt)}${a.note ? `<span class="sub">${esc(a.note)}</span>` : ""}</span>
+      <span class="end">${a.latitude != null ? mapLink(a.latitude, a.longitude, "Vị trí") : "Không có vị trí"}${a.jobId ? ` <button class="small" data-open-job="${esc(a.jobId)}">Mở việc</button>` : ""} <button class="small primary" data-sos="${esc(a.id)}">Đã xử lý</button></span></li>`).join("")}</ul></section>`;
+}
+
+function queueItem(j) {
+  const late = j.status === "requested" && minutes(j.createdAt) > LATE_MINUTES;
+  return `<li><button data-pick="${esc(j.id)}" aria-current="${j.id === state.selected}">
+    <span class="t">${esc(problems[j.problem] ?? j.problem)}</span>${pill(j.status)}
+    <span class="m">${esc(j.vehicle.plateNumber)} · ${esc(j.vehicle.manufacturer)} ${esc(j.vehicle.model)} · <span class="age ${late ? "late" : ""}">${ago(j.createdAt)}</span>${j.technician ? ` · ${esc(j.technician.displayName)}` : ""}</span>
+  </button></li>`;
+}
+
+/** A to-scale sketch (equirectangular) of branches, vans and open jobs; no map tiles, so it works offline and under the page's CSP. */
+function mapSvg(selected) {
+  const busy = busyTechs();
+  const pts = [
+    ...state.branches.map((b) => ({ kind: "branch", lat: b.latitude, lon: b.longitude, label: shortBranch(b.name) })),
+    ...state.vans.filter((v) => v.latitude != null).map((v) => ({ kind: "van", lat: v.latitude, lon: v.longitude, label: v.name, idle: !busy.has(v.technicianId) })),
+    ...[...state.jobs.values()].filter((j) => OPEN.includes(j.status) && j.latitude != null).map((j) => ({ kind: "job", lat: j.latitude, lon: j.longitude, job: j })),
+  ];
+  if (selected?.latitude != null && !OPEN.includes(selected.status)) pts.push({ kind: "job", lat: selected.latitude, lon: selected.longitude, job: selected });
+  if (!pts.length) return "";
+  const W = state.mapW || 1000, H = state.mapH || 700, pad = Math.max(28, Math.min(56, Math.min(W, H) * 0.12)); // drawn at the pane's real size so labels stay legible
+  const lats = pts.map((p) => p.lat), lons = pts.map((p) => p.lon);
+  const midLat = (Math.min(...lats) + Math.max(...lats)) / 2, kx = Math.cos(midLat * Math.PI / 180);
+  const spanX = Math.max((Math.max(...lons) - Math.min(...lons)) * kx, 0.02), spanY = Math.max(Math.max(...lats) - Math.min(...lats), 0.02);
+  const scale = Math.min((W - 2 * pad) / spanX, (H - 2 * pad) / spanY); // px per degree of latitude
+  const cx = (Math.min(...lons) + Math.max(...lons)) / 2, cy = midLat;
+  const xy = (lat, lon) => [W / 2 + (lon - cx) * kx * scale, H / 2 - (lat - cy) * scale];
+  const kmPx = scale / 111.32, stepKm = [0.5, 1, 2, 5, 10, 20].find((s) => s * kmPx >= Math.min(90, W / 5)) ?? 50, step = stepKm * kmPx;
+  const grid = [];
+  for (let x = (W / 2) % step; x < W; x += step) grid.push(`<line class="g" x1="${x}" y1="0" x2="${x}" y2="${H}"/>`);
+  for (let y = (H / 2) % step; y < H; y += step) grid.push(`<line class="g" x1="0" y1="${y}" x2="${W}" y2="${y}"/>`);
+  let link = "";
+  const van = selected?.rescueVehicle ?? state.vans.find((v) => v.technicianId && v.technicianId === (state.pickTech ?? selected?.technician?.id));
+  if (selected?.latitude != null && van?.latitude != null) { const [x1, y1] = xy(selected.latitude, selected.longitude), [x2, y2] = xy(van.latitude, van.longitude); link = `<line class="link" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/>`; }
+  const label = (x, y, text, gap) => x > W - 110 ? `<text x="${x - gap}" y="${y}" text-anchor="end">${esc(text)}</text>` : `<text x="${x + gap}" y="${y}">${esc(text)}</text>`; // flips near the right edge
+  const marks = pts.map((p) => {
+    const [x, y] = xy(p.lat, p.lon);
+    if (p.kind === "branch") return `<g class="branch"><rect x="${x - 5}" y="${y - 5}" width="10" height="10" rx="2" transform="rotate(45 ${x} ${y})"/>${label(x, y + 4, p.label, 10)}</g>`;
+    if (p.kind === "van") return `<g class="van ${p.idle ? "idle" : ""}"><rect x="${x - 7}" y="${y - 7}" width="14" height="14" rx="3"/>${label(x, y + 4, p.label, 12)}</g>`;
+    const on = p.job.id === state.selected;
+    return `<g class="job ${p.job.status === "requested" ? "requested" : ""} ${on ? "on" : ""}" data-pick="${esc(p.job.id)}" tabindex="0" role="button" aria-label="${esc(problems[p.job.problem] ?? p.job.problem)}, ${esc(p.job.vehicle.plateNumber)}">
+      <circle class="ring" cx="${x}" cy="${y}" r="15"/><circle class="dot" cx="${x}" cy="${y}" r="${on ? 9 : 7}"/>${on ? label(x, y - 12, p.job.vehicle.plateNumber, 16) : ""}</g>`;
+  });
+  return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Sơ đồ vị trí việc, xe cứu hộ và chi nhánh">
+    ${grid.join("")}${link}${marks.join("")}
+    <g transform="translate(24 ${H - 28})"><line x1="0" y1="0" x2="${step}" y2="0" stroke="currentColor" stroke-width="2" style="color:var(--ink-2)"/><text x="0" y="-8">${stepKm} km</text></g>
+  </svg>`;
+}
+
+function jobPanel(j) {
+  const assignable = dispatches() && ["requested", "assigned"].includes(j.status);
+  const v = j.rescueVehicle, busy = busyTechs();
+  return `<div class="ph"><h2>Chi tiết việc</h2><span class="end">${pill(j.status)}</span></div>
+  <div class="scroll pb" id="job-detail" data-scroll data-job="${esc(j.id)}">
+    <p class="title">${esc(problems[j.problem] ?? j.problem)}</p>
+    <div class="muted">${esc(j.vehicle.plateNumber)} · ${esc(j.vehicle.manufacturer)} ${esc(j.vehicle.model)}</div>
+    <dl class="facts" style="margin-top:16px">
+      <dt>Gửi lúc</dt><dd>${time(j.createdAt)} · ${ago(j.createdAt)}</dd>
+      <dt>Vị trí khách</dt><dd>${j.latitude != null ? mapLink(j.latitude, j.longitude, "Mở bản đồ") : "Không chia sẻ"}</dd>
+      <dt>Ước tính</dt><dd>${vnd(j.estimateVnd)}${j.afterHours ? " · ngoài giờ" : ""}</dd>
+      ${j.branch ? `<dt>Kéo về</dt><dd>${esc(j.branch.name)}</dd>` : ""}
+      ${j.technician ? `<dt>Kỹ thuật viên</dt><dd>${esc(j.technician.displayName)}</dd>` : ""}
+      ${v ? `<dt>Xe cứu hộ</dt><dd>${esc(v.name)} · ${v.latitude != null ? `${mapLink(v.latitude, v.longitude, ago(v.locatedAt))}` : "chưa có vị trí"}${j.etaMinutes ? ` · tới sau ~${j.etaMinutes} phút` : ""}</dd>` : ""}
+      ${j.diagnosis ? `<dt>Chẩn đoán</dt><dd>${esc(diagnosisCategories[j.diagnosis.category] ?? j.diagnosis.category)} · ${esc(resolutions[j.diagnosis.resolution] ?? "")}<span class="sub">${esc(j.diagnosis.note)}${j.diagnosis.plateConfirmed === false ? " · biển số không khớp" : ""}${j.diagnosis.safetyNote ? ` · An toàn: ${esc(j.diagnosis.safetyNote)}` : ""}</span></dd>` : ""}
+    </dl>
+    ${quoteSection(j)}${paymentSection(j)}
+    ${assignable ? `<h3>Xe gần nhất</h3>${nearestVans(j, busy)}` : ""}
+    ${j.parts.length ? `<h3>Phụ tùng đã dùng</h3><dl class="facts">${j.parts.map((p) => `<dt>${esc(p.name)} × ${p.quantity}</dt><dd>${vnd(p.totalVnd)}</dd>`).join("")}<dt><b>Cộng</b></dt><dd><b>${vnd(j.partsTotalVnd)}</b></dd></dl>` : ""}
+    ${j.photos.length ? `<h3>Ảnh hiện trường</h3><div class="photos">${j.photos.map((p) => `<img alt="${p.stage === "before" ? "Hiện trạng" : p.stage === "after" ? "Sau xử lý" : "Ảnh hiện trường"} lúc ${time(p.createdAt)}" title="${p.stage === "before" ? "Hiện trạng" : p.stage === "after" ? "Sau xử lý" : "Hiện trường"}" data-photo="${esc(p.id)}">`).join("")}</div>` : ""}
+    <h3>Dòng thời gian</h3>
+    <ol class="timeline">${j.events.map((e) => `<li><time>${time(e.occurredAt)}</time><span>${esc(statuses[e.status] ?? e.status)}${e.note ? `<span class="sub">${esc(e.note)}</span>` : ""}</span></li>`).join("")}</ol>
+  </div>
+  ${dispatches() && OPEN.includes(j.status) ? `<div class="actions">
+    ${assignable ? `<form data-assign="${esc(j.id)}">
+      <select name="technicianId" required aria-label="Giao cho kỹ thuật viên">${options(state.techs.map((t) => [t.id, `${t.displayName || t.email}${busy.has(t.id) && busy.get(t.id).id !== j.id ? " · đang có việc" : ""}`]), state.pickTech ?? j.technician?.id, "Chọn kỹ thuật viên")}</select>
+      <input name="note" maxlength="500" placeholder="Ghi chú cho kỹ thuật viên (không bắt buộc)">
+      <button class="primary">${j.status === "assigned" ? "Giao lại và báo kỹ thuật viên" : "Giao việc và báo kỹ thuật viên"}</button>
+    </form>` : ""}
+    <button class="danger" data-cancel="${esc(j.id)}">Hủy yêu cầu</button>
+  </div>` : ""}`;
+}
+
+/** The current quote: dispatch reviews a draft, or answers for the customer by phone (with a note, audited). */
+function quoteSection(j) {
+  const q = j.currentQuote;
+  if (!q) return "";
+  const id = esc(j.id);
+  return `<h3>Báo giá v${q.version} · ${esc(quoteStatuses[q.status] ?? q.status)}</h3>
+    <dl class="facts">${q.lines.map((l) => `<dt>${esc(quoteKinds[l.kind] ?? l.kind)}: ${esc(l.title)} × ${l.quantity}</dt><dd>${vnd(l.quantity * l.unitPriceVnd)}</dd>`).join("")}<dt><b>Tổng</b></dt><dd><b>${vnd(q.totalVnd)}</b></dd></dl>
+    ${q.note ? `<p class="muted">KTV ghi: ${esc(q.note)}</p>` : ""}${q.decisionNote ? `<p class="muted">${esc(q.decisionNote)}</p>` : ""}
+    ${dispatches() && j.status === "quote_review" ? `<div class="row"><button class="primary" data-review="${id}|1">Gửi khách duyệt</button><button data-review="${id}|0">Trả lại KTV</button></div>` : ""}
+    ${dispatches() && j.status === "quote_sent" ? `<div class="row"><button data-decide="${id}|1">Khách đồng ý (qua điện thoại)</button><button class="danger" data-decide="${id}|0">Khách từ chối</button></div>` : ""}
+    ${dispatches() && j.status === "awaiting_acceptance" ? `<div class="row"><button data-accept="${id}|1">Nghiệm thu thay khách</button><button class="danger" data-accept="${id}|0">Khách báo chưa ổn</button></div>` : ""}`;
+}
+/** Money collected on the spot; an admin confirms each entry after checking the cash or the bank statement. */
+function paymentSection(j) {
+  if (!j.amountDueVnd && !j.payments.length) return "";
+  return `<h3>Thu tiền · ${esc(paymentStatuses[j.paymentStatus] ?? j.paymentStatus)}</h3>
+    <dl class="facts"><dt>Phải thu</dt><dd>${vnd(j.amountDueVnd)}</dd>${j.payments.map((p) => `<dt>${esc(methods[p.method] ?? p.method)} · ${time(p.recordedAt)}${p.reference ? ` · ${esc(p.reference)}` : ""}</dt>
+      <dd>${vnd(p.amountVnd)} ${p.confirmedAt ? `<span class="pill s-completed">Đã đối soát</span>` : role() === "admin" ? `<button class="small" data-confirm-pay="${esc(p.id)}|${esc(j.id)}">Đối soát</button>` : `<span class="pill">Chờ đối soát</span>`}</dd>`).join("")}</dl>`;
+}
+
+function nearestVans(j, busy) {
+  if (!state.vans.length) return `<p class="muted">Chưa có xe cứu hộ. Thêm xe ở mục Đội xe.</p>`;
+  const rows = state.vans.map((v) => ({ v, d: j.latitude != null && v.latitude != null ? km(j.latitude, j.longitude, v.latitude, v.longitude) : null }))
+    .sort((a, b) => (a.d ?? Infinity) - (b.d ?? Infinity));
+  const chosen = state.pickTech ?? j.technician?.id;
+  return `<div class="vans">${rows.map(({ v, d }) => {
+    const job = busy.get(v.technicianId), free = v.technicianId && (!job || job.id === j.id);
+    return `<button type="button" class="van-row ${v.technicianId && v.technicianId === chosen ? "on" : ""}" data-van-pick="${esc(v.technicianId ?? "")}" ${v.technicianId ? "" : "disabled"}>
+      <span><b>${esc(v.name)}</b><span class="sub">${esc(v.technicianName ?? "Chưa có kỹ thuật viên")} · ${esc(v.plateNumber)}</span></span>
+      <span class="pill ${free ? "p-free" : "p-busy"}">${!v.technicianId ? "Không người lái" : free ? "Rảnh" : "Đang có việc"}</span>
+      <span class="d">${d != null ? `${d.toFixed(1)} km` : "—"}</span></button>`;
+  }).join("")}</div>${j.latitude == null ? `<p class="muted">Khách không chia sẻ vị trí nên không tính được khoảng cách.</p>` : ""}`;
+}
+
+function fleetView() {
+  const busy = busyTechs();
+  return `<div class="cols">
+    <section class="panel"><div class="ph"><h2>Đội xe cứu hộ</h2><span class="count">${state.vans.length}</span></div>
+      ${state.vans.length ? `<div class="table-wrap"><table><thead><tr><th>Xe</th><th>Kỹ thuật viên lái</th><th>Vị trí gần nhất</th><th>Việc hiện tại</th></tr></thead><tbody>
+        ${state.vans.map((v) => { const job = busy.get(v.technicianId); return `<tr>
+          <td><b>${esc(v.name)}</b><span class="sub">${esc(v.plateNumber)}</span></td>
+          <td><form data-van="${esc(v.id)}"><select name="technicianId" aria-label="Kỹ thuật viên lái ${esc(v.name)}">${options(state.techs.map((t) => [t.id, t.displayName || t.email]), v.technicianId, "Chưa giao")}</select><button class="small">Lưu</button></form></td>
+          <td>${v.latitude != null ? `${mapLink(v.latitude, v.longitude, ago(v.locatedAt))}` : `<span class="muted">Chưa báo vị trí</span>`}</td>
+          <td>${job ? `${pill(job.status)}<span class="sub">${esc(job.vehicle.plateNumber)}</span>` : v.technicianId ? `<span class="pill p-free">Rảnh</span>` : `<span class="muted">—</span>`}</td></tr>`; }).join("")}
+      </tbody></table></div>` : empty("Chưa có xe cứu hộ", "Thêm xe ở khung bên cạnh, rồi giao một kỹ thuật viên lái.")}
+    </section>
+    <section class="panel"><div class="ph"><h2>Thêm xe</h2></div>
+      <form id="van-form" class="form pb">
+        <label>Tên xe<input name="name" required maxlength="100" placeholder="Ví dụ: Xe kéo 02"></label>
+        <label>Biển số<input name="plateNumber" required maxlength="20" placeholder="Ví dụ: 51C-123.45"></label>
+        <label>Kỹ thuật viên lái<select name="technicianId">${options(state.techs.map((t) => [t.id, t.displayName || t.email]), null, "Để sau")}</select></label>
+        <button class="primary">Thêm xe</button>
+      </form>
+    </section>
+  </div>`;
+}
+
+// ---------- bookings (made in the app; the garage confirms, completes or cancels) ----------
+function bookingsView() {
+  const day = (d) => new Date(d).toLocaleDateString("vi-VN", { weekday: "long", day: "numeric", month: "numeric" });
+  const filters = { todo: ["requested"], upcoming: ["requested", "confirmed"], done: ["completed", "cancelled"], all: Object.keys(bookingStatus) };
+  const rows = state.bookings.filter((b) => filters[state.bookingFilter].includes(b.status) && (!state.bookingBranch || b.branchId === state.bookingBranch));
+  const f = (k, label, n) => `<button data-bfilter="${k}" aria-pressed="${state.bookingFilter === k}">${label}${n != null ? ` · ${n}` : ""}</button>`;
+  let lastDay = "";
+  return `<section class="panel"><div class="ph"><h2>Lịch hẹn dịch vụ</h2>
+      <div class="end"><div class="seg" role="group" aria-label="Lọc lịch hẹn">${f("todo", "Chờ xác nhận", state.bookings.filter((b) => b.status === "requested").length)}${f("upcoming", "Sắp tới")}${f("done", "Đã xử lý")}${f("all", "Tất cả")}</div>
+      <select id="booking-branch" aria-label="Chi nhánh">${options(state.branches.map((b) => [b.id, b.name]), state.bookingBranch, "Mọi chi nhánh")}</select></div></div>
+    ${rows.length ? `<div class="table-wrap"><table><thead><tr><th>Giờ</th><th>Xe</th><th>Khách</th><th>Gói dịch vụ</th><th class="num">Giá</th><th>Trạng thái</th><th></th></tr></thead><tbody>
+      ${rows.map((b) => { const d = day(b.startsAt), head = d !== lastDay ? `<tr class="day"><th colspan="7">${esc(d)}</th></tr>` : ""; lastDay = d; return `${head}<tr>
+        <td><b>${new Date(b.startsAt).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" })}</b><span class="sub">${esc(b.code)}</span></td>
+        <td><button class="link" data-open-vehicle="${esc(b.vehicleId)}">${esc(b.vehicle.plateNumber)}</button><span class="sub">${esc(b.vehicle.manufacturer)} ${esc(b.vehicle.model)}</span></td>
+        <td>${esc(b.owner.displayName || "Khách")}<span class="sub">${esc(b.owner.email ?? "")}</span></td>
+        <td>${esc(b.packageTitle)}<span class="sub">${esc(b.branchName)}</span></td>
+        <td class="num">${vnd(b.priceVnd)}</td><td>${tag(bookingStatus[b.status] ?? [b.status, ""])}</td>
+        <td><div class="row" style="flex-wrap:nowrap;justify-content:flex-end">${b.status === "requested" ? `<button class="small primary" data-booking="${esc(b.id)}|confirmed">Xác nhận</button>` : ""}${b.status === "confirmed" ? `<button class="small" data-booking="${esc(b.id)}|completed">Hoàn tất</button>` : ""}${["requested", "confirmed"].includes(b.status) ? `<button class="small danger" data-booking="${esc(b.id)}|cancelled">Hủy</button>` : ""}</div></td></tr>`; }).join("")}
+    </tbody></table></div>` : empty("Không có lịch hẹn", state.bookingFilter === "todo" ? "Lịch khách đặt trong app sẽ hiện ở đây để gara xác nhận." : "")}
+  </section>`;
+}
+
+// ---------- customers' vehicles: everything the app records, plus quotes and service logs from the garage ----------
+function customersView() {
+  const v = state.vehicleResults.find((x) => x.id === state.vehicle) ?? state.vdetail?.vehicle;
+  return `<div class="cols rev">
+    <section class="panel"><div class="ph"><h2>Khách & xe</h2></div>
+      <div class="bar"><input type="search" id="vehicle-q" value="${esc(state.vehicleQuery)}" placeholder="Biển số, email hoặc tên khách" aria-label="Tìm xe" style="width:100%"></div>
+      ${state.vehicleResults.length ? `<ul class="queue scroll" id="vehicles" data-scroll style="max-height:70vh">${state.vehicleResults.map((x) => `<li><button data-open-vehicle="${esc(x.id)}" aria-current="${x.id === state.vehicle}">
+        <span class="t">${esc(x.plateNumber)}</span><span class="muted">${esc(vehicleTypes[x.vehicleType] ?? "")}</span>
+        <span class="m">${esc(x.manufacturer)} ${esc(x.model)} ${x.modelYear} · ${esc(x.owner.displayName || x.owner.email || "Khách")}</span></button></li>`).join("")}</ul>`
+        : empty(state.vehicleQuery ? "Không tìm thấy xe" : "Chưa có xe nào", state.vehicleQuery ? "Thử biển số không dấu, ví dụ 51A67890." : "Xe khách thêm trong app sẽ hiện ở đây.")}
+    </section>
+    <section class="panel">${v && state.vdetail ? vehicleDetail(v) : `<div class="ph"><h2>Hồ sơ xe</h2></div>${empty("Chọn một xe", "Xem lịch sử bảo dưỡng, chi phí, báo giá và cứu hộ khách đã ghi trong app.")}`}</section>
+  </div>`;
+}
+
+function vehicleDetail(v) {
+  const d = state.vdetail, jobs = [...state.jobs.values()].filter((j) => j.vehicleId === v.id), bookings = state.bookings.filter((b) => b.vehicleId === v.id);
+  const t = (k, label, n) => `<button data-vtab="${k}" aria-pressed="${state.vtab === k}">${label}${n ? ` · ${n}` : ""}</button>`;
+  const body = {
+    quotes: () => `${d.proposals.map((p) => `<article class="quote"><div class="row" style="justify-content:space-between"><b>${esc(p.component)}</b><span class="row">${tag(severities[p.severity] ?? [p.severity, ""])}${tag(decisions[p.decision] ?? [p.decision, ""])}</span></div>
+        <div class="muted">${esc(p.condition)} · ${time(p.createdAt)}</div><p style="margin:6px 0">${esc(p.recommendation)}</p>
+        <dl class="facts">${p.lines.map((l) => `<dt>${esc(l.title)} · ${esc(lineKinds[l.kind] ?? l.kind)}${l.quantity > 1 ? ` × ${l.quantity}` : ""}</dt><dd>${vnd(l.totalVnd)}</dd>`).join("")}<dt><b>Tổng</b></dt><dd><b>${vnd(p.totalVnd)}</b></dd></dl></article>`).join("") || `<p class="muted">Chưa có báo giá.</p>`}
+      <h3>Lập báo giá mới</h3>${quoteForm(v)}`,
+    service: () => `${d.maintenance.length ? `<div class="table-wrap"><table><thead><tr><th>Ngày</th><th>Hạng mục</th><th class="num">ODO</th><th>Chu kỳ</th><th class="num">Chi phí</th></tr></thead><tbody>
+        ${d.maintenance.map((m) => `<tr><td>${new Date(m.performedAt).toLocaleDateString("vi-VN")}</td><td>${esc(m.title)}</td><td class="num">${m.odometer.toLocaleString("vi-VN")} km</td><td class="muted">${m.intervalDays} ngày / ${m.intervalKm.toLocaleString("vi-VN")} km</td><td class="num">${m.costVnd ? vnd(m.costVnd) : "—"}</td></tr>`).join("")}</tbody></table></div>` : `<p class="muted">Chưa có lần bảo dưỡng nào.</p>`}
+      <h3>Ghi bảo dưỡng gara vừa làm</h3>${serviceForm(v)}`,
+    costs: () => d.expenses.length ? `<div class="table-wrap"><table><thead><tr><th>Ngày</th><th>Khoản chi</th><th class="num">Số tiền</th></tr></thead><tbody>${d.expenses.map((e) => `<tr><td>${new Date(e.spentAt).toLocaleDateString("vi-VN")}</td><td>${esc(e.title)}</td><td class="num">${vnd(e.amountVnd)}</td></tr>`).join("")}
+        <tr><td></td><td><b>Tổng</b></td><td class="num"><b>${vnd(d.expenses.reduce((n, e) => n + e.amountVnd, 0))}</b></td></tr></tbody></table></div>` : `<p class="muted">Chưa có chi phí.</p>`,
+    history: () => d.activities.length ? `<ol class="timeline">${d.activities.map((a) => `<li><time>${time(a.occurredAt)}</time><span>${esc(a.title)}${a.detail ? `<span class="sub">${esc(a.detail)}</span>` : ""}</span></li>`).join("")}</ol>` : `<p class="muted">Chưa có hoạt động.</p>`,
+    rescue: () => `${jobs.length ? `<div class="vans">${jobs.map((j) => `<button type="button" class="van-row" data-open-job="${esc(j.id)}"><span><b>${esc(problems[j.problem] ?? j.problem)}</b><span class="sub">${time(j.createdAt)}${j.technician ? ` · ${esc(j.technician.displayName)}` : ""}</span></span>${pill(j.status)}<span class="d">${vnd(j.estimateVnd)}</span></button>`).join("")}</div>` : `<p class="muted">Không có việc cứu hộ trong 100 việc gần nhất.</p>`}
+      ${bookings.length ? `<h3>Lịch hẹn sắp tới</h3><dl class="facts">${bookings.map((b) => `<dt>${time(b.startsAt)} · ${esc(b.packageTitle)}</dt><dd>${tag(bookingStatus[b.status] ?? [b.status, ""])}</dd>`).join("")}</dl>` : ""}`,
+  };
+  return `<div class="ph"><div><p class="title" style="margin:0">${esc(v.plateNumber)}</p><span class="muted">${esc(v.manufacturer)} ${esc(v.model)} ${v.modelYear} · ${esc(vehicleTypes[v.vehicleType] ?? v.vehicleType)} · ${v.odometer.toLocaleString("vi-VN")} km</span></div>
+      <div class="end" style="text-align:right"><span>${esc(v.owner?.displayName || "Khách")}<span class="sub">${esc(v.owner?.email ?? "")}</span></span></div></div>
+    <div class="bar"><div class="seg" role="group" aria-label="Hồ sơ xe">${t("quotes", "Báo giá", d.proposals.filter((p) => p.decision === "pending").length)}${t("service", "Bảo dưỡng", d.maintenance.length)}${t("costs", "Chi phí")}${t("history", "Hoạt động")}${t("rescue", "Cứu hộ & lịch", jobs.length + bookings.length)}</div></div>
+    <div class="pb">${body[state.vtab]()}</div>`;
+}
+
+function quoteForm(v) {
+  const g = state.draft, lines = Array.from({ length: state.quoteLines }, (_, i) => i);
+  return `<form id="quote-form" data-vehicle="${esc(v.id)}" class="form">
+    <div class="pair"><label>Bộ phận<input name="component" required maxlength="100" value="${esc(g.component ?? "")}" placeholder="Ví dụ: Má phanh trước"></label>
+      <label>Mức độ<select name="severity">${options(Object.entries(severities).map(([k, [l]]) => [k, l]), g.severity ?? "attention")}</select></label></div>
+    <label>Tình trạng<input name="condition" required maxlength="200" value="${esc(g.condition ?? "")}" placeholder="Ví dụ: Mòn còn 2 mm"></label>
+    <label>Khuyến nghị<textarea name="recommendation" required maxlength="500" rows="2" placeholder="Ví dụ: Thay trong tuần này">${esc(g.recommendation ?? "")}</textarea></label>
+    ${lines.map((i) => `<div class="line"><input name="l${i}-title" ${i ? "" : "required"} maxlength="100" value="${esc(g[`l${i}-title`] ?? "")}" placeholder="Dòng ${i + 1}: tên hạng mục" aria-label="Hạng mục ${i + 1}">
+      <select name="l${i}-kind" aria-label="Loại">${options(Object.entries(lineKinds), g[`l${i}-kind`] ?? "part")}</select>
+      <input name="l${i}-quantity" type="number" min="1" max="1000" value="${esc(g[`l${i}-quantity`] ?? "1")}" aria-label="Số lượng">
+      <input name="l${i}-price" type="number" min="0" value="${esc(g[`l${i}-price`] ?? "")}" placeholder="Đơn giá (đ)" aria-label="Đơn giá"></div>`).join("")}
+    <div class="row"><button type="button" data-add-line ${state.quoteLines >= 20 ? "disabled" : ""}>Thêm dòng</button><button class="primary">Gửi báo giá cho khách</button></div>
+    <p class="muted" style="margin:0">Khách nhận báo giá trong app và tự duyệt hoặc từ chối.</p>
+  </form>`;
+}
+
+function serviceForm(v) {
+  return `<form id="service-form" data-vehicle="${esc(v.id)}" class="form">
+    <div class="pair"><label>Hạng mục<input name="title" required maxlength="100" placeholder="Ví dụ: Thay dầu máy"></label><label>Ngày làm<input name="date" type="date" required value="${new Date().toLocaleDateString("sv-SE")}"></label></div>
+    <div class="pair"><label>ODO (km)<input name="odometer" type="number" min="${v.odometer}" required value="${v.odometer}"></label><label>Chi phí (đ)<input name="costVnd" type="number" min="0" placeholder="Không bắt buộc"></label></div>
+    <div class="pair"><label>Nhắc lại sau (ngày)<input name="intervalDays" type="number" min="1" max="3650" required value="180"></label><label>hoặc sau (km)<input name="intervalKm" type="number" min="100" max="200000" required value="5000"></label></div>
+    <button class="primary">Lưu vào sổ bảo dưỡng của khách</button>
+  </form>`;
+}
+
+// ---------- warehouse ----------
+function stockView() {
+  const q = state.stockQuery.trim().toLowerCase(), locs = locations();
+  const parts = state.parts.filter((p) => !q || p.name.toLowerCase().includes(q) || p.sku.toLowerCase().includes(q));
+  const low = state.stock.filter((s) => isLow(s.location, s.onHand));
+  const total = state.stock.reduce((n, s) => n + s.onHand, 0);
+  return `<div class="stack">
+    <dl class="stats">
+      <div class="stat"><dt>Mã phụ tùng</dt><dd>${state.parts.length}</dd></div>
+      <div class="stat"><dt>Tổng tồn</dt><dd>${total.toLocaleString("vi-VN")} <small>đơn vị</small></dd></div>
+      <div class="stat ${low.length ? "warn" : ""}"><dt>Chỗ sắp hết hàng</dt><dd>${low.length}</dd></div>
+      <div class="stat"><dt>Giao dịch hôm nay</dt><dd>${state.movements.filter((m) => isToday(m.occurredAt)).length}</dd></div>
+    </dl>
+    <div class="cols">
+      <section class="panel"><div class="ph"><h2>Tồn kho theo nơi để</h2><div class="end"><input type="search" id="stock-q" value="${esc(state.stockQuery)}" placeholder="Tìm tên hoặc SKU" aria-label="Tìm phụ tùng"></div></div>
+        ${state.parts.length ? (parts.length ? `<div class="table-wrap"><table><thead><tr><th>Phụ tùng</th>${locs.map(([, n]) => `<th class="num">${esc(n)}</th>`).join("")}<th class="num">Tổng</th></tr></thead><tbody>
+          ${parts.map((p) => { const counts = locs.map(([l]) => [l, onHand(p.id, l)]); return `<tr><td><b>${esc(p.name)}</b><span class="sub">${esc(p.sku)} · ${vnd(p.unitPriceVnd)}</span></td>
+            ${counts.map(([l, n]) => `<td class="num ${isLow(l, n) ? "low" : n ? "" : "zero"}">${n || "0"}</td>`).join("")}<td class="num"><b>${counts.reduce((s, [, n]) => s + n, 0)}</b></td></tr>`; }).join("")}
+          </tbody></table></div>` : empty("Không có phụ tùng khớp", `Không tìm thấy “${state.stockQuery}”.`))
+          : empty("Chưa có phụ tùng", "Thêm mã phụ tùng ở mục Nhập & chuyển, rồi ghi nhập kho.")}
+        <p class="muted pb" style="margin:0">Ô cam: sắp hết (còn ≤ ${LOW.van} trên xe, ≤ ${LOW.branch} ở chi nhánh).</p>
+      </section>
+      <section class="panel"><div class="ph"><h2>Cần bổ sung</h2><span class="count">${low.length}</span></div>
+        ${low.length ? `<ul class="audit">${low.sort((a, b) => a.location.localeCompare(b.location)).map((s) => `<li class="row" style="display:flex">
+          <span style="flex:1"><b>${esc(s.part.name)}</b><span class="sub">${esc(locationName(s.location))} · còn ${s.onHand}</span></span>
+          <button class="small" data-refill="${esc(s.part.id)}|${esc(s.location)}">Bổ sung</button></li>`).join("")}</ul>`
+          : empty("Đủ hàng", "Không có xe hay chi nhánh nào sắp hết.")}
+      </section>
+    </div>
+  </div>`;
+}
+
+/** What the movement will do, from the form's current values; updated in place as the form changes so focus isn't lost. */
+function moveHint(k, f) {
+  const part = state.parts.find((p) => p.id === f.partId);
+  if (!part) return "";
+  const from = f.from ?? "", to = f.to ?? "", qty = Number(f.quantity) || 0, have = from ? onHand(part.id, from) : 0;
+  const text = k === "receive" ? (to ? `Nhập ${qty || "…"} ${part.name} vào ${locationName(to)}.` : "Chọn nơi nhận hàng.")
+    : !from ? "Chọn nơi lấy hàng."
+    : `${locationName(from)} đang có ${have}. ${qty > have ? `Không đủ để ${k === "transfer" ? "chuyển" : "xuất"} ${qty}.` : k === "transfer" ? (to ? `Sau khi chuyển còn ${have - qty}, ${locationName(to)} có ${onHand(part.id, to) + qty}.` : "Chọn nơi nhận.") : `Sau khi xuất hủy còn ${have - qty}.`}`;
+  return `<p class="hint ${qty && (k === "receive" || qty <= have) ? "go" : ""}" id="move-hint" style="margin:0">${esc(text)}</p>`;
+}
+
+function moveView() {
+  const k = state.moveKind, f = state.prefill ?? {};
+  const partId = f.partId ?? state.parts[0]?.id;
+  const from = f.from ?? "", to = f.to ?? "", qty = Number(f.quantity) || 0;
+  const kind = (key, label) => `<button type="button" data-kind="${key}" aria-pressed="${k === key}">${label}</button>`;
+  return `<div class="cols">
+    <section class="panel"><div class="ph"><h2>Ghi sổ kho</h2><div class="end seg" role="group" aria-label="Loại giao dịch">${kind("receive", "Nhập hàng")}${kind("transfer", "Chuyển kho")}${kind("writeOff", "Xuất hủy")}</div></div>
+      ${state.parts.length ? `<form id="move-form" class="form pb">
+        <label>Phụ tùng<select name="partId" required>${options(state.parts.map((p) => [p.id, `${p.name} (${p.sku})`]), partId)}</select></label>
+        <div class="pair">
+          ${k !== "receive" ? `<label>Lấy từ<select name="from" required>${options(locations(), from, "Chọn nơi lấy")}</select></label>` : ""}
+          ${k !== "writeOff" ? `<label>Chuyển đến<select name="to" required>${options(locations(), to, "Chọn nơi nhận")}</select></label>` : ""}
+        </div>
+        <div class="pair">
+          <label>Số lượng<input name="quantity" type="number" min="1" max="100000" required value="${qty || ""}"></label>
+          <label>${k === "writeOff" ? "Lý do xuất hủy" : "Ghi chú"}<input name="note" maxlength="500" ${k === "writeOff" ? "required" : ""} value="${esc(f.note ?? "")}" placeholder="${k === "receive" ? "Số phiếu nhập, nhà cung cấp" : k === "writeOff" ? "Hỏng, hết hạn, thất lạc…" : "Không bắt buộc"}"></label>
+        </div>
+        ${moveHint(k, { ...f, partId }) || `<p id="move-hint" hidden></p>`}
+        <button class="primary">${{ receive: "Ghi nhập kho", transfer: "Ghi chuyển kho", writeOff: "Ghi xuất hủy" }[k]}</button>
+      </form>` : empty("Chưa có phụ tùng", "Thêm mã phụ tùng ở khung bên cạnh trước.")}
+    </section>
+    <section class="panel"><div class="ph"><h2>Thêm mã phụ tùng</h2></div>
+      <form id="part-form" class="form pb">
+        <label>Mã SKU<input name="sku" required maxlength="50" placeholder="Ví dụ: BAT-45AH"></label>
+        <label>Tên phụ tùng<input name="name" required maxlength="100" placeholder="Ví dụ: Ắc quy 12V 45Ah"></label>
+        <label>Đơn giá (đ)<input name="unitPriceVnd" type="number" min="0" required placeholder="Ví dụ: 1500000"></label>
+        <button class="primary">Thêm phụ tùng</button>
+      </form>
+    </section>
+  </div>`;
+}
+
+function ledgerView() {
+  const rows = state.movements.filter((m) => state.ledger === "all" || m.reason === state.ledger);
+  const f = (k, label) => `<button data-ledger="${k}" aria-pressed="${state.ledger === k}">${label}</button>`;
+  return `<section class="panel"><div class="ph"><h2>Sổ kho</h2><span class="muted">200 giao dịch gần nhất</span>
+      <div class="end seg" role="group" aria-label="Lọc theo loại">${f("all", "Tất cả")}${Object.entries(reasons).map(([k, v]) => f(k, v)).join("")}</div></div>
+    ${rows.length ? `<div class="table-wrap"><table><thead><tr><th>Lúc</th><th>Phụ tùng</th><th>Nơi để</th><th class="num">Số lượng</th><th>Loại</th><th>Người ghi</th><th>Ghi chú</th></tr></thead><tbody>
+      ${rows.map((m) => `<tr><td>${time(m.occurredAt)}</td><td>${esc(m.part.name)}<span class="sub">${esc(m.part.sku)}</span></td><td>${esc(locationName(m.location))}</td>
+        <td class="num ${m.quantity > 0 ? "plus" : "minus"}">${m.quantity > 0 ? "+" : "−"}${Math.abs(m.quantity)}</td><td>${esc(reasons[m.reason] ?? m.reason)}</td><td>${esc(m.actor ?? "")}</td><td class="muted">${esc(m.note)}</td></tr>`).join("")}
+    </tbody></table></div>` : empty("Chưa có giao dịch", "Mỗi lần nhập, chuyển, xuất hủy hay dùng cho việc đều được ghi ở đây và không sửa được.")}
+  </section>`;
+}
+
+// ---------- admin ----------
+const garageRoles = { staff: "Điều phối", warehouse: "Thủ kho", technician: "Kỹ thuật viên", admin: "Quản trị" };
+const permissions = [
+  ["Xem hàng đợi và giao việc cứu hộ", "yes", "no", "Việc được giao", "yes"],
+  ["Hủy việc cứu hộ", "yes", "no", "no", "yes"],
+  ["Quản lý đội xe", "yes", "Xem", "Xe của mình", "yes"],
+  ["Lịch hẹn: xác nhận, hoàn tất, hủy", "yes", "no", "no", "yes"],
+  ["Hồ sơ xe khách, báo giá, ghi bảo dưỡng", "yes", "no", "no", "yes"],
+  ["Xem tồn kho", "Xem", "yes", "Xe của mình", "yes"],
+  ["Nhập, chuyển, xuất hủy, thêm phụ tùng", "no", "yes", "no", "yes"],
+  ["Duyệt báo giá cứu hộ, quyết định thay khách", "yes", "no", "Lập báo giá", "yes"],
+  ["Ghi phụ tùng dùng cho việc, ảnh, trạng thái, thu tiền", "no", "no", "yes", "no"],
+  ["Đối soát khoản thu", "no", "no", "no", "yes"],
+  ["Nhận và xử lý SOS", "yes", "no", "Gửi SOS", "yes"],
+  ["Tài khoản và nhật ký thao tác", "no", "no", "no", "yes"],
+];
+
+function overviewView() {
+  const jobs = [...state.jobs.values()], manned = state.vans.filter((v) => v.technicianId).length;
+  const count = (r) => state.users.filter((u) => u.role === r).length;
+  return `<div class="stack">
+    <dl class="stats">
+      <div class="stat"><dt>Tài khoản gara</dt><dd>${state.users.length} <small>${count("staff")} điều phối · ${count("warehouse")} kho · ${count("technician")} KTV</small></dd></div>
+      <div class="stat ${jobs.some((j) => j.status === "requested") ? "warn" : ""}"><dt>Việc đang mở</dt><dd>${jobs.filter((j) => OPEN.includes(j.status)).length} <small>${jobs.filter((j) => j.status === "requested").length} chờ giao</small></dd></div>
+      <div class="stat"><dt>Hoàn tất hôm nay</dt><dd>${jobs.filter((j) => j.status === "completed" && isToday(j.updatedAt)).length}</dd></div>
+      <div class="stat"><dt>Xe có người lái</dt><dd>${manned}<small class="of">/${state.vans.length}</small></dd></div>
+    </dl>
+    <div class="cols">
+      <section class="panel"><div class="ph"><h2>Tài khoản gara</h2><span class="count">${state.users.length}</span><div class="end"><button class="${state.inviting ? "" : "primary"}" id="invite-toggle" aria-expanded="${state.inviting}">${state.inviting ? "Đóng" : "Thêm tài khoản"}</button></div></div>
+        ${state.inviting ? `<form id="invite-form" class="form pb" style="border-bottom:1px solid var(--line)">
+          <div class="pair"><label>Email<input name="email" type="email" required maxlength="200" placeholder="Ví dụ: ten@gara.vn"></label><label>Tên hiển thị<input name="displayName" maxlength="100" placeholder="Ví dụ: Nguyễn Văn A"></label></div>
+          <label>Vai trò<select name="role">${options(Object.entries(garageRoles), "technician")}</select></label>
+          <button class="primary">Tạo tài khoản và mã đăng nhập</button></form>` : ""}
+        ${state.invite ? `<div class="reveal" role="status"><span>Mã đăng nhập cho <b>${esc(state.invite.user.email)}</b> · ${esc(garageRoles[state.invite.user.role])}</span>
+          <div class="row"><span class="code">${esc(state.invite.signInCode)}</span><button class="small" data-copy="${esc(state.invite.signInCode)}">Chép mã</button></div>
+          <span class="muted">Dùng một lần, hết hạn ${time(state.invite.expiresAt)}. Mã chỉ hiện lúc này; gửi riêng cho người đó, không gửi vào nhóm chat.</span></div>` : ""}
+        <div class="table-wrap"><table><thead><tr><th>Người dùng</th><th>Vai trò</th><th>Cấp lại mã hoặc đổi vai trò</th><th></th></tr></thead><tbody>
+          ${state.users.map((u) => `<tr><td><b>${esc(u.displayName || "Chưa đặt tên")}</b><span class="sub">${esc(u.email)}</span></td>
+            <td><span class="pill r-${esc(u.role)}">${esc(garageRoles[u.role] ?? u.role)}</span></td>
+            <td>${u.id === state.me.id ? `<span class="muted">Tài khoản của bạn</span>` : `<form data-rerole="${esc(u.email)}" data-current="${esc(u.role)}"><select name="role" aria-label="Vai trò của ${esc(u.email)}">${options(Object.entries(garageRoles), u.role)}</select><button class="small">Cấp mã mới</button></form>`}</td>
+            <td>${u.id === state.me.id ? "" : `<button class="danger small" data-revoke="${esc(u.id)}">Thu hồi</button>`}</td></tr>`).join("")}
+        </tbody></table></div>
+      </section>
+      <section class="panel"><div class="ph"><h2>Nhật ký thao tác</h2></div>
+        ${state.audit.length ? `<ul class="audit scroll" id="audit" data-scroll style="max-height:520px">${state.audit.map((a) => `<li><span><b>${esc(actions[a.action] ?? a.action)}</b>${a.target ? ` · ${esc(a.target)}` : ""}</span>
+          ${a.detail ? `<span class="muted">${esc(garageRoles[a.detail] ?? a.detail.replace(/\b(?:branch|van):[\w-]+/g, locationName))}</span>` : ""}<time>${esc(a.actor ?? "Không rõ")} · ${time(a.occurredAt)}</time></li>`).join("")}</ul>`
+          : empty("Chưa có thao tác nào", "Cấp quyền, thu hồi, hủy việc và xuất hủy phụ tùng sẽ được ghi ở đây.")}
+      </section>
+    </div>
+    <section class="panel"><div class="ph"><h2>Quyền theo vai trò</h2><span class="end muted">Máy chủ kiểm tra các quyền này ở từng API</span></div>
+      <div class="table-wrap"><table class="matrix"><thead><tr><th>Việc</th>${["Điều phối", "Thủ kho", "Kỹ thuật viên", "Quản trị"].map((r) => `<th>${r}</th>`).join("")}</tr></thead><tbody>
+        ${permissions.map(([what, ...cells]) => `<tr><td>${esc(what)}</td>${cells.map((c) => `<td>${c === "yes" ? `<span class="yes">Có</span>` : c === "no" ? `<span class="no" aria-label="Không">—</span>` : `<span class="part">${esc(c)}</span>`}</td>`).join("")}</tr>`).join("")}
+      </tbody></table></div>
+    </section>
+  </div>`;
+}
+
+// ---------- data ----------
+const get = (path) => api("GET", path);
+async function loadFleet() { [state.vans, state.techs] = await Promise.all([get("/rescue-vehicles"), get("/staff/technicians")]); }
+async function loadStock() { [state.vans, state.parts, state.stock, state.movements] = await Promise.all([get("/rescue-vehicles"), get("/parts"), get("/stock"), get("/stock/movements")]); }
+async function loadSos() { state.sos = await get("/staff/sos"); }
+async function loadBookings() { state.bookings = await get("/staff/bookings"); }
+async function searchVehicles() { state.vehicleResults = await get(`/staff/vehicles?q=${encodeURIComponent(state.vehicleQuery)}`); }
+async function openVehicle(id) {
+  const [maintenance, expenses, activities, proposals] = await Promise.all(["maintenance", "expenses", "activities", "proposals"].map((k) => get(`/vehicles/${id}/${k}`)));
+  const vehicle = state.vehicleResults.find((x) => x.id === id) ?? (await get("/staff/vehicles")).find((x) => x.id === id) ?? state.vdetail?.vehicle;
+  if (id !== state.vehicle) Object.assign(state, { quoteLines: 1, draft: {} }); // a live reload of the same vehicle keeps the quote being typed
+  Object.assign(state, { vehicle: id, vdetail: { vehicle, maintenance, expenses, activities, proposals } });
+}
+async function loadAdmin() { [state.users, state.audit] = await Promise.all([get("/admin/users"), get("/admin/audit")]); }
+
+// The map is drawn in the pane's own pixels: after each render (or resize), redraw it if the pane size changed.
+function fitMap(force) {
+  const m = $(".map");
+  if (!m || !m.clientWidth) return;
+  if (!force && m.clientWidth === state.mapW && m.clientHeight === state.mapH) return;
+  [state.mapW, state.mapH] = [m.clientWidth, m.clientHeight];
+  m.innerHTML = mapSvg(state.jobs.get(state.selected));
+}
+new MutationObserver(() => fitMap()).observe($("#app"), { childList: true });
+addEventListener("resize", () => fitMap());
+
+function pick(id) { state.selected = id; state.pickTech = null; render(); }
+document.addEventListener("click", (e) => { const g = e.target.closest?.("svg [data-pick]"); if (g) pick(g.dataset.pick); });
+document.addEventListener("keydown", (e) => { const g = e.target.closest?.("svg [data-pick]"); if (g && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); pick(g.dataset.pick); } });
+const refocus = (id) => { const q = $(`#${id}`); if (q) { q.focus(); q.setSelectionRange(q.value.length, q.value.length); } };
+let vehicleSearch;
+document.addEventListener("input", (e) => {
+  if (e.target.id === "stock-q") { state.stockQuery = e.target.value; render(); refocus("stock-q"); }
+  if (e.target.id === "vehicle-q") {
+    state.vehicleQuery = e.target.value;
+    clearTimeout(vehicleSearch);
+    vehicleSearch = setTimeout(async () => { try { await searchVehicles(); } catch (err) { toast(err.message, true); } render(); refocus("vehicle-q"); }, 250);
+  }
+});
+const moveValues = () => { const f = $("#move-form"); return f ? Object.fromEntries(new FormData(f)) : {}; };
+
+boot({
+  key: "console", title: "bảng điều hành gara", roles: ["staff", "warehouse", "admin"], devRoles: ["staff", "warehouse", "admin"],
+  tabs: () => ({
+    staff: [["dispatch", "Điều phối"], ["bookings", "Lịch hẹn"], ["customers", "Khách & xe"], ["fleet", "Đội xe"]],
+    warehouse: [["stock", "Tồn kho"], ["move", "Nhập & chuyển"], ["ledger", "Sổ kho"]],
+    admin: [["overview", "Tổng quan"], ["dispatch", "Điều phối"], ["bookings", "Lịch hẹn"], ["customers", "Khách & xe"], ["fleet", "Đội xe"], ["stock", "Tồn kho"], ["move", "Nhập & chuyển"], ["ledger", "Sổ kho"]],
+  })[role()] ?? [],
+  views: { overview: overviewView, dispatch: dispatchView, bookings: bookingsView, customers: customersView, fleet: fleetView, stock: stockView, move: moveView, ledger: ledgerView },
+  async load() {
+    state.branches = await get("/catalog/branches");
+    await Promise.all([dispatches() && loadSos(), dispatches() && loadFleet(), dispatches() && loadBookings(), dispatches() && searchVehicles(), keepsStock() && loadStock(), role() === "admin" && loadAdmin()]);
+  },
+  /** The customer booked, cancelled or answered a quote in the app: reload what changed and say so. */
+  async onNotice(n) {
+    if (!dispatches()) return;
+    try {
+      if (n.notice === "booking") await loadBookings();
+      if (n.notice === "sos") await loadSos();
+      if (n.vehicleId === state.vehicle) await openVehicle(n.vehicleId);
+    } catch {}
+    toast(n.text, n.notice === "sos");
+    if ($("#quote-form")) state.draft = Object.fromEntries(new FormData($("#quote-form"))); // keep a half-typed quote across the re-render
+    renderLive();
+  },
+  onSignOut() { Object.assign(state, { vehicle: null, vdetail: null, vehicleQuery: "", bookings: [], invite: null, inviting: false, selected: null, pickTech: null, prefill: null, users: [], audit: [] }); },
+  onClick(t) {
+    if (t.dataset.tab) state.invite = null;
+    if (t.dataset.queue) { state.queue = t.dataset.queue; render(); }
+    else if (t.dataset.pick) pick(t.dataset.pick);
+    else if (t.dataset.vanPick) { state.pickTech = t.dataset.vanPick; render(); }
+    else if (t.dataset.kind) { state.prefill = moveValues(); state.moveKind = t.dataset.kind; render(); }
+    else if (t.dataset.ledger) { state.ledger = t.dataset.ledger; render(); }
+    else if (t.dataset.bfilter) { state.bookingFilter = t.dataset.bfilter; render(); }
+    else if (t.dataset.vtab) { state.vtab = t.dataset.vtab; render(); }
+    else if (t.dataset.openVehicle) { const id = t.dataset.openVehicle; state.tab = "customers"; act(() => openVehicle(id)); }
+    else if (t.dataset.openJob) { const j = state.jobs.get(t.dataset.openJob); state.queue = OPEN.includes(j.status) ? "open" : "closed"; state.tab = "dispatch"; pick(j.id); }
+    else if (t.hasAttribute("data-add-line")) { state.draft = Object.fromEntries(new FormData($("#quote-form"))); state.quoteLines++; render(); }
+    else if (t.dataset.booking) {
+      const [id, status] = t.dataset.booking.split("|");
+      const note = status === "cancelled" ? prompt("Lý do hủy (khách sẽ thấy trong app):") : "";
+      if (note === null) return;
+      act(async () => { await api("POST", `/staff/bookings/${id}/status`, { status, note }); await loadBookings(); if (status === "cancelled" && role() === "admin") await loadAdmin(); },
+        { confirmed: "Đã xác nhận lịch, khách sẽ thấy trong app", completed: "Đã ghi hoàn tất", cancelled: "Đã hủy lịch" }[status]);
+    }
+    else if (t.dataset.review) {
+      const [id, ok] = t.dataset.review.split("|"), approve = ok === "1";
+      const note = approve ? "" : prompt("Lý do trả lại (kỹ thuật viên sẽ thấy):");
+      if (note === null || (!approve && !note.trim())) return;
+      act(async () => state.jobs.set(id, await api("POST", `/rescue/requests/${id}/quote/review`, { approve, note })), approve ? "Đã gửi báo giá cho khách" : "Đã trả lại báo giá");
+    } else if (t.dataset.decide || t.dataset.accept) {
+      const accepting = !!t.dataset.accept, [id, ok] = (t.dataset.accept ?? t.dataset.decide).split("|"), yes = ok === "1";
+      const note = prompt(yes ? "Căn cứ (ví dụ: khách đồng ý qua điện thoại lúc 10:30):" : "Khách nói gì?");
+      if (!note?.trim()) return;
+      act(async () => { state.jobs.set(id, await api("POST", `/rescue/requests/${id}/${accepting ? "acceptance" : "quote/decision"}`, accepting ? { accept: yes, note } : { approve: yes, note })); if (role() === "admin") await loadAdmin(); }, "Đã ghi thay khách");
+    } else if (t.dataset.confirmPay) {
+      const [paymentId, jobId] = t.dataset.confirmPay.split("|");
+      act(async () => { await api("POST", `/staff/payments/${paymentId}/confirm`); state.jobs.set(jobId, await get(`/rescue/requests/${jobId}`)); await loadAdmin(); }, "Đã đối soát");
+    } else if (t.dataset.sos) {
+      const note = prompt("Đã xử lý thế nào?") ?? "";
+      act(async () => { await api("POST", `/staff/sos/${t.dataset.sos}/resolve`, { note }); await loadSos(); }, "Đã đóng cảnh báo SOS");
+    }
+    else if (t.id === "invite-toggle") { state.inviting = !state.inviting; state.invite = null; render(); }
+    else if (t.dataset.copy) navigator.clipboard?.writeText(t.dataset.copy).then(() => toast("Đã chép mã"), () => toast("Không chép được, hãy chọn mã và chép tay", true));
+    else if (t.dataset.refill) {
+      const [partId, to] = t.dataset.refill.split("|");
+      const from = state.branches.map((b) => `branch:${b.id}`).filter((l) => l !== to).sort((a, b) => onHand(partId, b) - onHand(partId, a)).find((l) => onHand(partId, l) > 0);
+      state.moveKind = from ? "transfer" : "receive";
+      state.prefill = { partId, to, from: from ?? "" };
+      state.tab = "move"; render();
+    } else if (t.dataset.cancel && confirm("Hủy yêu cầu cứu hộ này? Khách hàng sẽ thấy trạng thái đã hủy.")) {
+      const note = prompt("Lý do hủy (khách hàng sẽ thấy):") ?? "";
+      act(async () => { state.jobs.set(t.dataset.cancel, await api("POST", `/rescue/requests/${t.dataset.cancel}/cancel`, { note })); if (role() === "admin") await loadAdmin(); }, "Đã hủy yêu cầu");
+    } else if (t.dataset.revoke && confirm("Thu hồi quyền của tài khoản này? Người đó sẽ không vào được trang gara và trang kỹ thuật viên nữa.")) {
+      act(async () => { await api("POST", `/admin/users/${t.dataset.revoke}/revoke`); await Promise.all([loadAdmin(), loadFleet()]); }, "Đã thu hồi quyền");
+    }
+  },
+  onChange(t) {
+    if (t.id === "booking-branch") { state.bookingBranch = t.value; return render(); }
+    if (t.form?.id === "move-form") { state.prefill = moveValues(); $("#move-hint").outerHTML = moveHint(state.moveKind, state.prefill) || `<p id="move-hint" hidden></p>`; } },
+  onSubmit(f, v) {
+    if (f.dataset.assign) act(async () => { state.jobs.set(f.dataset.assign, await api("POST", `/rescue/requests/${f.dataset.assign}/assign`, v)); state.pickTech = null; }, "Đã giao việc, kỹ thuật viên sẽ nhận được ngay");
+    else if (f.dataset.van) act(async () => { await api("PATCH", `/rescue-vehicles/${f.dataset.van}`, { technicianId: v.technicianId ?? null }); await loadFleet(); }, "Đã đổi kỹ thuật viên lái");
+    else if (f.id === "van-form") act(async () => { await api("POST", "/rescue-vehicles", v); await loadFleet(); f.reset(); }, "Đã thêm xe");
+    else if (f.id === "part-form") act(async () => { await api("POST", "/parts", { ...v, unitPriceVnd: Number(v.unitPriceVnd) }); state.parts = await get("/parts"); }, "Đã thêm phụ tùng");
+    else if (f.id === "move-form") act(async () => {
+      const k = state.moveKind;
+      await api("POST", "/stock/movements", { partId: v.partId, quantity: Number(v.quantity), note: v.note, from: k === "receive" ? undefined : v.from, to: k === "writeOff" ? undefined : v.to });
+      state.prefill = null; await loadStock(); if (k === "writeOff" && role() === "admin") await loadAdmin();
+    }, "Đã ghi sổ kho");
+    else if (f.id === "quote-form") {
+      const lines = Array.from({ length: state.quoteLines }, (_, i) => i).filter((i) => v[`l${i}-title`])
+        .map((i) => ({ title: v[`l${i}-title`], kind: v[`l${i}-kind`], quantity: Number(v[`l${i}-quantity`] || 1), unitPriceVnd: Number(v[`l${i}-price`] || 0) }));
+      act(async () => {
+        await api("POST", `/vehicles/${f.dataset.vehicle}/proposals`, { component: v.component, condition: v.condition, severity: v.severity, recommendation: v.recommendation, lines });
+        Object.assign(state, { draft: {}, quoteLines: 1 });
+        await openVehicle(f.dataset.vehicle);
+      }, "Đã gửi báo giá, khách sẽ thấy trong app");
+    } else if (f.id === "service-form") act(async () => {
+      await api("POST", `/vehicles/${f.dataset.vehicle}/maintenance`, { title: v.title, performedAt: new Date(`${v.date}T09:00:00+07:00`).toISOString(), odometer: Number(v.odometer), intervalDays: Number(v.intervalDays), intervalKm: Number(v.intervalKm), costVnd: v.costVnd ? Number(v.costVnd) : undefined });
+      await Promise.all([openVehicle(f.dataset.vehicle), searchVehicles()]);
+    }, "Đã lưu vào sổ bảo dưỡng của khách");
+    else if (f.id === "invite-form") act(async () => { state.invite = await api("POST", "/admin/users", v); state.inviting = false; await Promise.all([loadAdmin(), dispatches() && loadFleet()]); });
+    else if (f.dataset.rerole) {
+      const changed = v.role !== f.dataset.current;
+      if (!confirm(changed ? `Đổi vai trò ${f.dataset.rerole} từ ${garageRoles[f.dataset.current]} sang ${garageRoles[v.role]} và cấp mã đăng nhập mới?` : `Cấp mã đăng nhập mới cho ${f.dataset.rerole}?`)) return;
+      act(async () => { state.invite = await api("POST", "/admin/users", { email: f.dataset.rerole, role: v.role }); await Promise.all([loadAdmin(), loadFleet()]); });
+    }
+  },
+});
+</script>
+</body>
+</html>

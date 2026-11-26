@@ -1,34 +1,10 @@
-import { after, before, test } from "node:test";
+// Customer app (iOS): account, vehicles and records, quotes, bookings, rescue requests and tracking, iVehicle AI.
+import { test } from "node:test";
 import assert from "node:assert/strict";
-import { generateKeyPair, SignJWT } from "jose";
+import { SignJWT } from "jose";
 import { AIUnavailable } from "../src/ai.ts";
 import { buildApp } from "../src/app.ts";
-import { connect, migrate, type Db } from "../src/db.ts";
-
-// Wednesday 14/10/2026 09:30 in Vietnam (UTC+7).
-const now = new Date(Date.UTC(2026, 9, 14, 2, 30));
-const vnSlot = (day: number, hour: number) => new Date(Date.UTC(2026, 9, day, hour - 7)).toISOString();
-
-let db: Db;
-let app: ReturnType<typeof buildApp>;
-let applePrivateKey: CryptoKey;
-
-before(async () => {
-  db = await connect("pglite:memory");
-  await migrate(db);
-  await migrate(db); // idempotent
-  const { publicKey, privateKey } = await generateKeyPair("RS256");
-  applePrivateKey = privateKey;
-  app = buildApp({ db, sessionSecret: "test-secret-that-is-at-least-32-characters", appleBundleId: "com.ivehicle.customer", allowDevLogin: true, appleKeys: async () => publicKey, now: () => now });
-});
-after(async () => { await app.close(); await db.close(); });
-
-async function call(method: string, url: string, token?: string, payload?: unknown) {
-  const res = await app.inject({ method: method as any, url, payload: payload as any, headers: token ? { authorization: `Bearer ${token}` } : {} });
-  return { status: res.statusCode, body: res.body ? res.json() : undefined };
-}
-async function login(email: string, role?: "staff") { return (await call("POST", "/auth/dev", undefined, { email, role })).body.token as string; }
-const city = { plateNumber: "51a-123.45", manufacturer: "Honda", model: "City RS", modelYear: 2022, vehicleType: "car", propulsionType: "gasoline", carSegment: "ab", odometer: 28_450 };
+import { app, applePrivateKey, call, city, db, fieldScene, listen, login, now, readStream, sessionSecret, vnSlot } from "./helpers.ts";
 
 test("auth: dev login, /me, bad tokens", async () => {
   const token = await login("an@example.com");
@@ -51,8 +27,10 @@ test("auth: Sign in with Apple checks signature and audience", async () => {
 });
 
 test("dev login is off unless enabled", async () => {
-  const locked = buildApp({ db, sessionSecret: "test-secret-that-is-at-least-32-characters", appleBundleId: "x", allowDevLogin: false });
+  const locked = buildApp({ db, sessionSecret, appleBundleId: "x", allowDevLogin: false });
   assert.equal((await locked.inject({ method: "POST", url: "/auth/dev", payload: { email: "a@b.co" } })).statusCode, 404);
+  assert.equal((await locked.inject({ method: "GET", url: "/health" })).json().devLogin, false);
+  assert.equal((await call("GET", "/health")).body.devLogin, true);
   await locked.close();
 });
 
@@ -149,6 +127,47 @@ test("rescue: towing distance from location, request is stored", async () => {
   assert.equal((await call("POST", "/rescue/requests", owner, { vehicleId: car, problem: "teleport" })).status, 400);
 });
 
+test("rescue tracking: own jobs only, live updates, cancel until the technician sets off, van only while coming", async () => {
+  const { owner, tech, techId, job, car } = await fieldScene("cu");
+  const stranger = await login("cu-stranger@example.com");
+  assert.equal(job.vehicle.plateNumber, "51A-123.45");
+  assert.equal((await call("GET", `/rescue/requests/${job.id}`, stranger)).status, 404);
+  assert.equal((await call("GET", "/rescue/requests", owner)).body.length, 1);
+  assert.equal((await call("GET", "/rescue/requests", stranger)).body.length, 0);
+  assert.equal((await call("POST", `/rescue/requests/${job.id}/assign`, owner, { technicianId: techId })).status, 403);
+
+  // The van's position isn't shared until the technician is on the way.
+  await call("POST", "/rescue-vehicles/mine/location", tech, { latitude: 10.78, longitude: 106.7 });
+  assert.equal((await call("GET", `/rescue/requests/${job.id}`, owner)).body.rescueVehicle, null);
+
+  // Live stream: the owner gets each change to their job; a stranger gets nothing.
+  const base = await listen();
+  const follow = (token: string) => fetch(`${base}/rescue/stream`, { headers: { authorization: `Bearer ${token}` } });
+  const [ownerStream, strangerStream] = await Promise.all([follow(owner), follow(stranger)]);
+  assert.equal(ownerStream.headers.get("content-type"), "text/event-stream");
+  await call("POST", `/rescue/requests/${job.id}/accept`, tech, {});
+  const [seen, unseen] = await Promise.all([readStream(ownerStream, /"status":"en_route"/), readStream(strangerStream, /data:/, 300)]);
+  assert.match(seen, /"status":"en_route"/);
+  assert.doesNotMatch(unseen, /data:/);
+
+  const coming = (await call("GET", `/rescue/requests/${job.id}`, owner)).body;
+  assert.deepEqual(coming.rescueVehicle, { name: "Xe kéo cu", plateNumber: "51C-CU", latitude: 10.78, longitude: 106.7, locatedAt: now.toISOString() });
+  assert.equal((await call("POST", `/rescue/requests/${job.id}/cancel`, owner, {})).status, 409); // technician already on the way
+  const titles = (await call("GET", `/vehicles/${car}/activities`, owner)).body.map((a: any) => a.title);
+  assert.ok(titles.includes("Đã điều phối kỹ thuật viên") && titles.includes("Kỹ thuật viên đang tới"));
+
+  // The owner can add their own scene photos; others can't.
+  const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 0xff, 0xd9]);
+  const upload = (token: string) => app.inject({ method: "POST", url: `/rescue/requests/${job.id}/photos`, payload: jpeg, headers: { authorization: `Bearer ${token}`, "content-type": "image/jpeg" } });
+  assert.equal((await upload(stranger)).statusCode, 404);
+  assert.equal((await upload(owner)).json().photos.length, 1);
+
+  // Before anyone sets off, the owner can cancel.
+  const second = (await call("POST", "/rescue/requests", owner, { vehicleId: car, problem: "battery" })).body;
+  assert.equal((await call("POST", `/rescue/requests/${second.id}/cancel`, stranger, {})).status, 404);
+  assert.equal((await call("POST", `/rescue/requests/${second.id}/cancel`, owner, { note: "Đã tự nổ máy được" })).body.status, "cancelled");
+});
+
 test("catalogue is public and filterable", async () => {
   const all = (await call("GET", "/catalog/packages")).body;
   const bikes = (await call("GET", "/catalog/packages?serviceClass=motorbike")).body;
@@ -172,6 +191,7 @@ test("AI chat: grounded prompt, key stays server-side, limits and outages", asyn
   assert.match(seen[0]!.system, /Honda City RS 2022/);
   assert.match(seen[0]!.system, /Bảo dưỡng cấp nhỏ \(5\.000 km\): 650\.000 đ/); // A–B price list, not another class
   assert.doesNotMatch(seen[0]!.system, /Thay nhớt/);
+  assert.match(seen[0]!.system, /bảng giá áp dụng: Ô tô hạng A–B/); // readable name, not the internal id "carAB"
   assert.equal((await ask(token, { messages: [{ role: "assistant", text: "Chào" }] })).status, 400);
   assert.equal((await ask(await login("nosy@example.com"), { vehicleId: car, messages: [{ role: "user", text: "?" }] })).status, 404);
 

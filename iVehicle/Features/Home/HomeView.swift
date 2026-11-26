@@ -15,7 +15,8 @@ struct HomeView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 if store.offline { Label("Đang xem dữ liệu lưu lúc \(store.lastUpdated.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened, locale: .vi)))", systemImage: "wifi.slash").font(.iv(.caption)).foregroundStyle(IVColor.accentText) }
-                if let vehicle = store.selectedVehicle { vehicleCard(vehicle) }
+                if let job = store.rescues.first(where: \.isOpen) { NavigationLink { RescueJobView(jobID: job.id) } label: { activeRescueCard(job) }.buttonStyle(.ivPressable) }
+                if let vehicle = store.selectedVehicle { vehicleCard(vehicle) } else { AddFirstVehiclePrompt() }
                 NavigationLink { BookingFlowView() } label: { bookingCTA }.buttonStyle(.ivPressable)
                 if let pendingProposal { approvalCard(pendingProposal) }
                 IVSectionHeader(title: "Tiện ích nhanh")
@@ -25,13 +26,13 @@ struct HomeView: View {
                     Button { rescuePresented = true } label: { ActionTile(title: "Cứu hộ 24/7", icon: "sos", chip: IVColor.sos, iconColor: .white, labelColor: IVColor.sosText) }.accessibilityHint("Mở quy trình yêu cầu cứu hộ")
                     NavigationLink { ActivityView() } label: { ActionTile(title: "Lịch sử", icon: "clock.arrow.circlepath", chip: Color(hex: 0x4ADE80), iconColor: IVColor.onAccent) }
                 }.buttonStyle(.ivPressable)
-                IVSectionHeader(title: "Lịch hẹn gần nhất")
-                if let booking = store.nextBooking { BookingRow(booking: booking).contextMenu { Button("Hủy lịch hẹn", systemImage: "xmark.circle", role: .destructive) { Task { await store.attempt { try await store.cancelBooking(booking.id) } } } } } else { Text("Chưa có lịch hẹn sắp tới.").foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading).ivSurface() }
-                VStack(alignment: .leading, spacing: 8) {
-                    Label("Chi phí gần đây".uppercased(), systemImage: "chart.line.uptrend.xyaxis").font(.iv(.caption, .heavy))
+                HStack { IVSectionHeader(title: "Lịch hẹn gần nhất"); Spacer(); NavigationLink("Tất cả") { BookingListView() }.font(.iv(.subheadline, .bold)) }
+                if let booking = store.nextBooking { NavigationLink { BookingDetailView(bookingID: booking.id) } label: { BookingRow(booking: booking) }.buttonStyle(.ivPressable).contextMenu { Button("Hủy lịch hẹn", systemImage: "xmark.circle", role: .destructive) { Task { await store.attempt { try await store.cancelBooking(booking.id) } } } } } else { Text("Chưa có lịch hẹn sắp tới.").foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading).ivSurface() }
+                NavigationLink { ExpenseView(vehicleID: store.selectedVehicle?.id) } label: { VStack(alignment: .leading, spacing: 8) {
+                    HStack { Label("Chi phí gần đây".uppercased(), systemImage: "chart.line.uptrend.xyaxis").font(.iv(.caption, .heavy)); Spacer(); Image(systemName: "chevron.right").font(.iv(.caption, .heavy)).accessibilityHidden(true) }
                     Text(store.expenses.filter { $0.vehicleID == store.selectedVehicle?.id }.reduce(0) { $0 + $1.amountVND }.formatted(.currency(code: "VND"))).font(.iv(.title, .black))
                     Text(store.isConnected ? "Tổng chi phí đã ghi nhận cho xe này." : "Dữ liệu demo cục bộ, không phải giao dịch ngân hàng.").font(.iv(.caption)).foregroundStyle(.secondary)
-                }.frame(maxWidth: .infinity, alignment: .leading).ivSurface()
+                }.foregroundStyle(IVColor.ink).frame(maxWidth: .infinity, alignment: .leading).ivSurface() }.buttonStyle(.ivPressable)
                 NavigationLink { AIAssistantView() } label: { Label("Hỏi iVehicle AI", systemImage: "sparkles").font(.iv(.headline, .heavy)).foregroundStyle(IVColor.ink).frame(maxWidth: .infinity).padding(.vertical, 14).ivBrutal(IVColor.primary.opacity(0.15), radius: IVRadius.control) }.buttonStyle(.ivPressable)
             }
             .padding().padding(.bottom, 72) // room for the floating SOS button
@@ -58,14 +59,27 @@ struct HomeView: View {
                 }
             }
             HStack(spacing: 12) {
-                StatTile(icon: "gauge.with.dots.needle.67percent", title: "ODO thực tế", value: "\(vehicle.odometer.formatted()) km")
-                if let (record, due) = nextService {
+                NavigationLink { VehicleDetailView(vehicleID: vehicle.id, rescuePresented: $rescuePresented) } label: { StatTile(icon: "gauge.with.dots.needle.67percent", title: "ODO thực tế", value: "\(vehicle.odometer.formatted()) km") }.accessibilityHint("Mở chi tiết xe để cập nhật ODO")
+                if let (record, due) = nextService { NavigationLink { MaintenanceView(vehicleID: vehicle.id) } label: {
                     let urgent = due.isOverdue ? IVColor.sos : due.remainingDays < 30 || due.remainingKilometres < 1_000 ? IVColor.accent : Color(hex: 0x16A34A)
                     StatTile(icon: "calendar", title: "Bảo dưỡng tiếp theo", value: due.isOverdue ? "Đã quá hạn" : "\(due.remainingDays) ngày\n\(due.remainingKilometres.formatted()) km", valueColor: due.isOverdue ? IVColor.sosText : IVColor.ink) {
                         IVRing(progress: min(1, max(0, Double(record.intervalKilometres - due.remainingKilometres) / Double(record.intervalKilometres))), color: urgent)
                     }
-                }
-            }.fixedSize(horizontal: false, vertical: true)
+                } } else { NavigationLink { MaintenanceView(vehicleID: vehicle.id) } label: { StatTile(icon: "calendar", title: "Bảo dưỡng tiếp theo", value: "Ghi lần đầu") } }
+            }.buttonStyle(.ivPressable).fixedSize(horizontal: false, vertical: true)
+        }.ivSurface()
+    }
+
+    private func activeRescueCard(_ job: RescueJob) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: "sos").font(.iv(.title3, .black)).foregroundStyle(.white).frame(width: 46, height: 46).ivBrutal(IVColor.sos, radius: 12, shadow: 0).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Cứu hộ đang xử lý".uppercased()).font(.iv(.caption, .heavy)).foregroundStyle(IVColor.sosText)
+                Text(job.statusTitle).font(.iv(.headline, .black)).foregroundStyle(IVColor.ink)
+                Text(job.problem.rawValue).font(.iv(.subheadline)).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+            Image(systemName: "chevron.right").font(.iv(.headline, .black)).foregroundStyle(IVColor.ink).accessibilityHidden(true)
         }.ivSurface()
     }
 
@@ -131,7 +145,7 @@ struct BookingRow: View {
         HStack(spacing: 14) {
             VStack(spacing: 2) { Text(booking.startsAt.formatted(.dateTime.weekday(.abbreviated).locale(.vi))).font(.iv(.caption2, .heavy)); Text(booking.startsAt.formatted(.dateTime.day())).font(.iv(.title2, .black)) }.foregroundStyle(.white).frame(width: 58, height: 62).ivBrutal(IVColor.primaryFill, radius: IVRadius.control, shadow: 3)
             VStack(alignment: .leading, spacing: 4) {
-                HStack { IVStatusBadge(text: "Chờ xác nhận", color: IVColor.accentText); Spacer(); Text(booking.code).font(.caption.monospaced().weight(.bold)).foregroundStyle(.secondary) }
+                HStack { IVStatusBadge(text: booking.statusText, color: booking.status == "cancelled" ? IVColor.sosText : booking.status == "confirmed" ? IVColor.success : IVColor.accentText); Spacer(); Text(booking.code).font(.caption.monospaced().weight(.bold)).foregroundStyle(.secondary) }
                 Text(booking.package.title).font(.iv(.headline, .heavy)).lineLimit(2)
                 Label(booking.startsAt.formatted(Date.FormatStyle(date: .omitted, time: .shortened, locale: .vi)), systemImage: "clock").font(.iv(.subheadline)).foregroundStyle(.secondary)
                 Label(booking.branch.name, systemImage: "mappin.and.ellipse").font(.iv(.subheadline)).foregroundStyle(.secondary).lineLimit(1)

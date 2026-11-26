@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import AuthenticationServices
 
 struct RootView: View {
@@ -19,6 +20,12 @@ struct RootView: View {
             }
         }.sheet(isPresented: $rescuePresented) { NavigationStack { RescueFlowView() } }
         .task(id: store.session == .signedIn) { await store.refresh() }
+        // Push: ask once after sign-in (server accounts only), then iOS hands the device token to PushDelegate.
+        .task(id: store.session == .signedIn && store.isConnected) {
+            guard store.session == .signedIn, store.isConnected, await ReminderScheduler.requestPermission() else { return }
+            UIApplication.shared.registerForRemoteNotifications()
+        }
+        .overlay { PushTargetSheet() }
         // Keep local reminders in step with the data (new record, ODO change, vehicle removed, sign-out).
         .task(id: ReminderKey(on: remindersOn && store.session == .signedIn, reminders: store.maintenanceReminders)) {
             if remindersOn && store.session == .signedIn { await ReminderScheduler.reschedule(store.maintenanceReminders) } else { await ReminderScheduler.cancelAll() }
@@ -27,6 +34,25 @@ struct RootView: View {
         .preferredColorScheme(appearance == "dark" ? .dark : appearance == "light" ? .light : nil)
         .font(.iv(.body)) // default for text without an explicit style (lists, forms, buttons)
         .sensoryFeedback(.impact(weight: .heavy), trigger: rescuePresented) { _, opened in opened }
+    }
+}
+
+/// Opens what a tapped push notification is about: the rescue job, or the vehicle (bookings, quotes, service log).
+private struct PushTargetSheet: View {
+    @Environment(AppStore.self) private var store
+    @State private var rescuePresented = false
+    var body: some View {
+        @Bindable var store = store
+        Color.clear.allowsHitTesting(false).sheet(item: $store.pushTarget) { target in
+            NavigationStack {
+                Group {
+                    switch target {
+                    case .rescue(let id): RescueJobView(jobID: id)
+                    case .vehicle(let id): VehicleDetailView(vehicleID: id, rescuePresented: $rescuePresented)
+                    }
+                }.toolbar { ToolbarItem(placement: .cancellationAction) { Button("Đóng") { store.pushTarget = nil } } }
+            }.sheet(isPresented: $rescuePresented) { NavigationStack { RescueFlowView() } }
+        }
     }
 }
 

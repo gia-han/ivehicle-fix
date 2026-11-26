@@ -1,4 +1,6 @@
+import { readFile } from "node:fs/promises";
 import { gemini } from "./ai.ts";
+import { apns } from "./push.ts";
 import { buildApp } from "./app.ts";
 import { connect, migrate } from "./db.ts";
 
@@ -19,9 +21,14 @@ const app = buildApp({
     ? gemini(process.env.GEMINI_API_KEY, (process.env.GEMINI_MODELS ?? "gemini-3.5-flash,gemini-3.5-flash-lite,gemini-flash-latest").split(",").map((m) => m.trim()).filter(Boolean))
     : undefined,
   aiHourlyLimit: Number(process.env.AI_HOURLY_LIMIT ?? 30),
+  // Push needs all three; the key file stays on the server (never in the app or in git).
+  push: process.env.APNS_KEY_FILE && process.env.APNS_KEY_ID && process.env.APNS_TEAM_ID
+    ? apns({ keyPem: await readFile(process.env.APNS_KEY_FILE, "utf8"), keyId: process.env.APNS_KEY_ID, teamId: process.env.APNS_TEAM_ID, topic: env("APPLE_BUNDLE_ID", "com.ivehicle.customer") })
+    : undefined,
   logger: true,
 });
 if (process.env.ALLOW_DEV_LOGIN === "true") app.log.warn("ALLOW_DEV_LOGIN is on: anyone can sign in with just an email. Never enable this in production.");
 
-for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, async () => { await app.close(); await db.close(); process.exit(0); });
+// SIGHUP: closing the terminal tab; PGlite must close cleanly or its data dir can be left unreadable.
+for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.once(signal, async () => { await app.close(); await db.close(); process.exit(0); });
 await app.listen({ port: Number(process.env.PORT ?? 8080), host: process.env.HOST ?? "0.0.0.0" });

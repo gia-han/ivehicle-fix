@@ -8,8 +8,11 @@ enum APIConfig {
     /// Debug builds talk to `backend/` running on this Mac (`npm run dev`); release has no server yet, so it stays in offline demo mode.
     // shortcut: hard-coded; move to a build setting once there is a staging/production URL
     static var baseURL: URL? {
-        #if DEBUG
+        #if DEBUG && targetEnvironment(simulator)
         URL(string: "http://127.0.0.1:8080")
+        #elseif DEBUG
+        // shortcut: a real iPhone reaches this Mac by its Bonjour name (`scutil --get LocalHostName`) on the same Wi‑Fi; backend must run with HOST=0.0.0.0
+        URL(string: "http://edrics-Mac.local:8080")
         #else
         nil
         #endif
@@ -45,7 +48,10 @@ final class APIClient: Sendable {
     init(baseURL: URL, session: URLSession = .shared) { self.baseURL = baseURL; self.session = session }
 
     func send<Response: Decodable>(_ method: String, _ path: String, token: String?, body: (any Encodable)? = nil, as: Response.Type = Response.self) async throws -> Response {
-        let data = try await raw(method, path, token: token, body: body)
+        try Self.decoder.decode(Response.self, from: await raw(method, path, token: token, body: body))
+    }
+
+    static let decoder: JSONDecoder = {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .custom { decoder in
             let text = try decoder.singleValueContainer().decode(String.self)
@@ -53,7 +59,23 @@ final class APIClient: Sendable {
             if let date = try? Date(text, strategy: .iso8601) { return date }
             throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "Not an ISO 8601 date: \(text)"))
         }
-        return try decoder.decode(Response.self, from: data)
+        return decoder
+    }()
+
+    /// Raw response body, e.g. an image.
+    func data(_ path: String, token: String?) async throws -> Data { try await raw("GET", path, token: token, body: nil) }
+
+    /// Server-sent events: yields each `data:` payload until the server or the network ends the stream (then it throws or finishes).
+    func events(_ path: String, token: String?) async throws -> AsyncThrowingCompactMapSequence<AsyncLineSequence<URLSession.AsyncBytes>, Data> {
+        var request = URLRequest(url: baseURL.appending(path: path), timeoutInterval: 60) // the server pings every 25 s
+        if let token { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+        request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
+        let (bytes, response): (URLSession.AsyncBytes, URLResponse)
+        do { (bytes, response) = try await session.bytes(for: request) }
+        catch let error as URLError where error.code != .cancelled { throw APIError.unreachable(error) }
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200..<300).contains(status) else { throw APIError(status: status, message: "Lỗi máy chủ (\(status))") }
+        return bytes.lines.compactMap { $0.hasPrefix("data: ") ? Data($0.dropFirst(6).utf8) : nil }
     }
 
     /// For endpoints whose body we don't need (e.g. 204 No Content).
@@ -167,5 +189,25 @@ struct APIBooking: Decodable {
 
 struct APIRescue: Decodable {
     struct Branch: Decodable { let id: String; let name: String }
-    let estimateVnd: Int; let afterHours: Bool; let distanceKm: Double; let branch: Branch?
+    struct Technician: Decodable { let displayName: String }
+    struct Event: Decodable { let status: String; let note: String; let occurredAt: Date }
+    struct Part: Decodable { let name: String; let quantity: Int; let totalVnd: Int }
+    struct Photo: Decodable { let id: UUID }
+    struct Van: Decodable { let name: String; let plateNumber: String; let latitude: Double?; let longitude: Double?; let locatedAt: Date? }
+    let id: UUID; let vehicleId: UUID; let problem: String; let status: String; let createdAt: Date
+    let estimateVnd: Int; let afterHours: Bool; let distanceKm: Double; let branch: Branch?; let technician: Technician?; let events: [Event]
+    let latitude: Double?; let longitude: Double?; let parts: [Part]; let photos: [Photo]; let rescueVehicle: Van?
+    struct Quote: Decodable { struct Line: Decodable { let kind: String; let title: String; let quantity: Int; let unitPriceVnd: Int }; let version: Int; let status: String; let lines: [Line]; let totalVnd: Int; let note: String }
+    // Optional so an older server still decodes.
+    let etaMinutes: Int?; let currentQuote: Quote?; let amountDueVnd: Int?; let paidVnd: Int?; let paymentStatus: String?
+    var domain: RescueJob {
+        var job = RescueJob(id: id, vehicleID: vehicleId, problem: RescueProblem(apiName: problem) ?? .other, status: status, estimateVND: Decimal(estimateVnd), branchName: branch?.name,
+                  technicianName: technician?.displayName, createdAt: createdAt, events: events.map { .init(status: $0.status, note: $0.note, occurredAt: $0.occurredAt) },
+                  latitude: latitude, longitude: longitude, parts: parts.map { .init(name: $0.name, quantity: $0.quantity, totalVND: Decimal($0.totalVnd)) }, photoIDs: photos.map(\.id),
+                  rescueVehicle: rescueVehicle.map { .init(name: $0.name, plateNumber: $0.plateNumber, latitude: $0.latitude, longitude: $0.longitude, locatedAt: $0.locatedAt) })
+        job.etaMinutes = etaMinutes
+        job.quote = currentQuote.map { q in .init(version: q.version, status: q.status, lines: q.lines.map { .init(kind: $0.kind, title: $0.title, quantity: $0.quantity, totalVND: Decimal($0.quantity * $0.unitPriceVnd)) }, totalVND: Decimal(q.totalVnd), note: q.note) }
+        job.amountDueVND = amountDueVnd.map { Decimal($0) }; job.paidVND = paidVnd.map { Decimal($0) }; job.paymentStatus = paymentStatus
+        return job
+    }
 }
