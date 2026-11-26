@@ -2,7 +2,6 @@ import SwiftUI
 import MapKit
 
 extension RescueJob {
-    static let steps = ["requested", "assigned", "en_route", "on_site", "quote_sent", "in_progress", "awaiting_acceptance", "completed"]
     static func title(_ status: String) -> String {
         switch status {
         case "requested": "Đã tiếp nhận"; case "assigned": "Đã điều phối kỹ thuật viên"; case "en_route": "Kỹ thuật viên đang tới"
@@ -12,8 +11,6 @@ extension RescueJob {
         }
     }
     var statusTitle: String { Self.title(status) }
-    /// Position on the progress bar; the garage's internal review counts as still being checked.
-    var stepIndex: Int { Self.steps.firstIndex(of: status == "quote_review" ? "on_site" : status) ?? 0 }
 }
 
 struct RescueListView: View {
@@ -158,13 +155,19 @@ struct RescueJobView: View {
     }
 
     private func progress(_ job: RescueJob) -> some View {
-        let reached = job.stepIndex
-        return HStack(spacing: 6) {
-            ForEach(Array(RescueJob.steps.enumerated()), id: \.offset) { index, _ in
-                Capsule().fill(index <= reached ? IVColor.primaryFill : Color.secondary.opacity(0.25)).frame(height: 6)
+        let reached = job.milestone
+        return HStack(alignment: .top, spacing: 6) {
+            ForEach(Array(RescueJob.milestones.enumerated()), id: \.offset) { index, name in
+                VStack(spacing: 6) {
+                    Capsule().fill(index <= reached ? IVColor.primaryFill : Color.secondary.opacity(0.25)).frame(height: 6)
+                    Text(name).font(.iv(.caption2, index == reached ? .bold : .regular)).foregroundStyle(index <= reached ? IVColor.ink : .secondary)
+                        .lineLimit(1).minimumScaleFactor(0.8)
+                }
+                .frame(maxWidth: .infinity)
             }
         }
-        .accessibilityElement().accessibilityLabel("Bước \(reached + 1) trên \(RescueJob.steps.count): \(job.statusTitle)")
+        .accessibilityElement()
+        .accessibilityLabel(reached < 0 ? "Chưa lên đường: \(job.statusTitle)" : "Mốc \(reached + 1) trên \(RescueJob.milestones.count), \(RescueJob.milestones[reached]): \(job.statusTitle)")
     }
 }
 

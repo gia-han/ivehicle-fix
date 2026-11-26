@@ -100,6 +100,15 @@ public struct RescueJob: Identifiable, Codable, Hashable, Sendable {
         self.latitude = latitude; self.longitude = longitude; self.parts = parts; self.photoIDs = photoIDs; self.rescueVehicle = rescueVehicle
     }
     public var isOpen: Bool { !["completed", "cancelled", "unresolved"].contains(status) }
+    /// The five milestones the customer follows; dispatch's quote review counts as still on site, hand-over as reaching "Xong".
+    public static let milestones = ["Đang tới", "Đã tới", "Báo giá", "Đang sửa", "Xong"]
+    /// Last milestone reached, -1 before the technician sets off.
+    public var milestone: Int {
+        switch status {
+        case "en_route": 0; case "on_site", "quote_review": 1; case "quote_sent": 2; case "in_progress": 3
+        case "awaiting_acceptance", "completed": 4; default: -1
+        }
+    }
     /// The technician's hand-over report, shown when the customer is asked to accept the work.
     public var resultNote: String? { events.last { $0.status == "awaiting_acceptance" }?.note }
     /// Same rule as the server: the owner can cancel until a technician is on the way.

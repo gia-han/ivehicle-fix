@@ -90,4 +90,11 @@ struct DomainTests {
         #expect(PhoneNumber.normalized("12345") == nil)
         #expect(PhoneNumber.normalized("0901234567a") == nil)
     }
+    @Test func rescueMilestones() {
+        let job = { (status: String) in RescueJob(vehicleID: UUID(), problem: .battery, status: status, estimateVND: 0).milestone }
+        #expect(job("requested") == -1 && job("assigned") == -1)
+        #expect(job("en_route") == 0 && job("on_site") == 1 && job("quote_review") == 1 && job("quote_sent") == 2)
+        #expect(job("in_progress") == 3 && job("awaiting_acceptance") == 4 && job("completed") == 4)
+        #expect(job("cancelled") == -1 && RescueJob.milestones.count == 5)
+    }
 }

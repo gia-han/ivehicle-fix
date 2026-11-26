@@ -77,7 +77,7 @@ Chọn loại sự cố: không nổ máy, ắc quy, lốp xịt, hết nhiên l
 - **[Có]** Duyệt hoặc từ chối báo giá ("Đồng ý và bắt đầu sửa" / "Từ chối báo giá"), xem phụ tùng đã dùng.
 - **[Có]** Nghiệm thu: "Xác nhận đã xong" hoặc "Vẫn còn vấn đề". Hủy yêu cầu trước khi kỹ thuật viên lên đường.
 - **[Có]** Realtime qua `/rescue/stream` (SSE) và thông báo đẩy APNs.
-- **[Thiếu]** Thanh tiến trình ngang gom các trạng thái thành 5 mốc: Đang tới · Đã tới · Báo giá · Đang sửa · Xong.
+- **[Có]** Thanh tiến trình 5 mốc có nhãn: Đang tới · Đã tới · Báo giá · Đang sửa · Xong (`RescueJob.milestone`). Trước khi thợ lên đường chưa mốc nào sáng.
 - **[Có]** Nút **Gọi kỹ thuật viên** (`tel:`). Backend chỉ trả số khi ca ở `assigned` tới `awaiting_acceptance`.
 - **[Thiếu]** Nút **Nhắn tin**, mở màn A6.
 
@@ -150,7 +150,7 @@ Kỹ thuật viên xem tồn kho của xe mình lái.
 ## Việc cần làm, theo thứ tự
 
 1. ~~**Gọi điện**~~ (A5, B3): đã làm. Có `users.phone` (migration 008), mỗi người tự nhập số của mình, và chỉ thấy số của bên kia khi ca đang chạy.
-2. **Thanh tiến trình 5 mốc** (A5): chỉ sửa giao diện iOS.
+2. ~~**Thanh tiến trình 5 mốc**~~ (A5): đã làm.
 3. **Đánh giá sao** (A7): một bảng, một route, một sheet iOS.
 4. **Nhắn tin** (A6, B3, C): việc lớn nhất trong danh sách.
 5. **Ảnh lúc tạo yêu cầu** (A4).
