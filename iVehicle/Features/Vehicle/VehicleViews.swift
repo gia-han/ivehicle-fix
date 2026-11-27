@@ -44,7 +44,7 @@ struct VehicleListView: View {
         .toolbar {
             Button { adding = true } label: { Label("Thêm xe", systemImage: "plus") }
         }
-        .sheet(isPresented: $adding) { NavigationStack { AddVehicleView() } }
+        .sheet(isPresented: $adding) { NavigationStack { AddVehicleView() }.tint(IVColor.primary) }
     }
 }
 
@@ -136,6 +136,6 @@ struct AddFirstVehiclePrompt: View {
             Button { adding = true } label: { Label("Thêm xe", systemImage: "plus") }.buttonStyle(.ivPrimary)
         }
         .frame(maxWidth: .infinity, alignment: .leading).ivSurface()
-        .sheet(isPresented: $adding) { NavigationStack { AddVehicleView() } }
+        .sheet(isPresented: $adding) { NavigationStack { AddVehicleView() }.tint(IVColor.primary) }
     }
 }

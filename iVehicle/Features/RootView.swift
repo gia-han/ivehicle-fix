@@ -16,9 +16,10 @@ struct RootView: View {
                     NavigationStack { MapView(rescuePresented: $rescuePresented) }.tabItem { Label("Bản đồ", systemImage: "map.fill") }
                     NavigationStack { ActivityView() }.tabItem { Label("Hoạt động", systemImage: "clock.fill") }
                     NavigationStack { ProfileView() }.tabItem { Label("Cá nhân", systemImage: "person.crop.circle.fill") }
-                }.tint(IVColor.primary)
+                }
             }
-        }.sheet(isPresented: $rescuePresented) { NavigationStack { RescueFlowView() } }
+        }.tint(IVColor.primary) // on the root so sheets get it too
+        .sheet(isPresented: $rescuePresented) { NavigationStack { RescueFlowView() }.tint(IVColor.primary) }
         .task(id: store.session == .signedIn) { await store.refresh() }
         // Push: ask once after sign-in (server accounts only), then iOS hands the device token to PushDelegate.
         .task(id: store.session == .signedIn && store.isConnected) {
@@ -51,7 +52,7 @@ private struct PushTargetSheet: View {
                     case .vehicle(let id): VehicleDetailView(vehicleID: id, rescuePresented: $rescuePresented)
                     }
                 }.toolbar { ToolbarItem(placement: .cancellationAction) { Button("Đóng") { store.pushTarget = nil } } }
-            }.sheet(isPresented: $rescuePresented) { NavigationStack { RescueFlowView() } }
+            }.tint(IVColor.primary).sheet(isPresented: $rescuePresented) { NavigationStack { RescueFlowView() }.tint(IVColor.primary) }
         }
     }
 }

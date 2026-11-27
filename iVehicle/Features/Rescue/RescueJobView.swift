@@ -123,7 +123,7 @@ struct RescueJobView: View {
         Section {
             if let lat = van.latitude, let lon = van.longitude {
                 Map(initialPosition: .automatic) {
-                    Marker("\(van.name) · \(van.plateNumber)", systemImage: "truck.box.fill", coordinate: .init(latitude: lat, longitude: lon)).tint(IVColor.accent)
+                    Marker("\(van.name) · \(van.plateNumber)", systemImage: "truck.box.fill", coordinate: .init(latitude: lat, longitude: lon)).tint(IVColor.sos)
                     if let lat = job.latitude, let lon = job.longitude { Marker("Xe của bạn", systemImage: "car.fill", coordinate: .init(latitude: lat, longitude: lon)).tint(IVColor.primary) }
                 }
                 .frame(height: 220).listRowInsets(EdgeInsets())

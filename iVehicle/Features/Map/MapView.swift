@@ -15,7 +15,7 @@ struct MapView: View {
             UserAnnotation()
             if let parking { Marker("Vị trí xe đã lưu", systemImage: "parkingsign.circle.fill", coordinate: parking).tint(IVColor.primary) }
             ForEach(store.branches) { branch in
-                if let lat = branch.latitude, let lon = branch.longitude { Marker(branch.name, systemImage: "wrench.and.screwdriver.fill", coordinate: .init(latitude: lat, longitude: lon)).tint(IVColor.accent).tag(branch.id) }
+                if let lat = branch.latitude, let lon = branch.longitude { Marker(branch.name, systemImage: "wrench.and.screwdriver.fill", coordinate: .init(latitude: lat, longitude: lon)).tint(IVColor.primaryFill).tag(branch.id) }
             }
         }
         .onMapCameraChange { context in visibleCenter = context.region.center }

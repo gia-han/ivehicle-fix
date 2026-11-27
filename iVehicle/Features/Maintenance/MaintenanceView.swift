@@ -25,7 +25,7 @@ struct MaintenanceView: View {
         }
         .ivList().navigationTitle("Bảo dưỡng")
         .toolbar { if vehicleID != nil { Button { adding = true } label: { Label("Thêm lần bảo dưỡng", systemImage: "plus") } } }
-        .sheet(isPresented: $adding) { if let vehicleID { NavigationStack { AddMaintenanceView(vehicleID: vehicleID) } } }
+        .sheet(isPresented: $adding) { if let vehicleID { NavigationStack { AddMaintenanceView(vehicleID: vehicleID) }.tint(IVColor.primary) } }
     }
 }
 
