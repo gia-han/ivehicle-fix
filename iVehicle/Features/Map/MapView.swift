@@ -41,8 +41,8 @@ struct MapView: View {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(branch.name).font(.iv(.headline, .black))
-                    if !branch.address.isEmpty { Text(branch.address).font(.iv(.subheadline)).foregroundStyle(.secondary).lineLimit(2) }
-                    Label("Mở cửa \(branch.openingHour):00–\(branch.closingHour):00", systemImage: "clock").font(.iv(.caption, .medium)).foregroundStyle(.secondary)
+                    if !branch.address.isEmpty { Text(branch.address).font(.iv(.subheadline)).foregroundStyle(IVColor.muted).lineLimit(2) }
+                    Label("Mở cửa \(branch.openingHour):00–\(branch.closingHour):00", systemImage: "clock").font(.iv(.caption, .medium)).foregroundStyle(IVColor.muted)
                 }
                 Spacer()
                 Button { selectedBranchID = nil } label: { Image(systemName: "xmark").font(.iv(.subheadline, .heavy)) }.buttonStyle(.ivChip).accessibilityLabel("Đóng")
@@ -53,7 +53,7 @@ struct MapView: View {
                 }
                 NavigationLink { BookingFlowView(branch: branch) } label: { Label("Đặt lịch", systemImage: "calendar.badge.plus").frame(maxWidth: .infinity) }.buttonStyle(.borderedProminent)
             }
-            Text("Vị trí chi nhánh là tạm thời, có thể lệch khoảng 3 km.").font(.iv(.caption2)).foregroundStyle(.secondary)
+            Text("Vị trí chi nhánh là tạm thời, có thể lệch khoảng 3 km.").font(.iv(.caption2)).foregroundStyle(IVColor.muted)
         }
         .frame(maxWidth: .infinity, alignment: .leading).ivSurface()
         .transition(.move(edge: .bottom).combined(with: .opacity))

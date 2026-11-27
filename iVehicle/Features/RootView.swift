@@ -69,7 +69,7 @@ struct SignInView: View {
                 Spacer()
                 Image(systemName: "car.side.fill").font(.system(size: 56)).foregroundStyle(.white).frame(width: 110, height: 90).ivBrutal(IVColor.primaryFill, radius: IVRadius.card)
                 Text("iVehicle").font(.iv(.largeTitle, .black))
-                Text("Quản lý bảo dưỡng, sửa chữa minh bạch và cứu hộ.").multilineTextAlignment(.center).foregroundStyle(.secondary)
+                Text("Sổ bảo dưỡng, báo giá sửa chữa và gọi cứu hộ cho xe của bạn.").multilineTextAlignment(.center).foregroundStyle(IVColor.muted)
                 if store.isConnected {
                     SignInWithAppleButton(.signIn) { $0.requestedScopes = [.fullName, .email] } onCompletion: { result in
                         guard case .success(let auth) = result, let credential = auth.credential as? ASAuthorizationAppleIDCredential,
@@ -91,7 +91,7 @@ struct SignInView: View {
                     Button("Dùng bản demo offline") { store.useOfflineDemo() }.font(.iv(.footnote))
                 } else {
                     Button("Vào bản demo") { store.session = .signedIn }.buttonStyle(.ivPrimary)
-                    Text("Bản demo cục bộ, chưa kết nối máy chủ.").font(.iv(.caption)).foregroundStyle(.secondary)
+                    Text("Bản demo cục bộ, chưa kết nối máy chủ.").font(.iv(.caption)).foregroundStyle(IVColor.muted)
                 }
                 Spacer()
             }.padding()

@@ -28,7 +28,7 @@ struct VehicleListView: View {
                             }
                             Text("\(vehicle.plateNumber) · \(String(vehicle.modelYear)) · \(vehicle.odometer.formatted()) km")
                                 .font(.iv(.subheadline))
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(IVColor.muted)
                         }
                     }
                 }
@@ -40,7 +40,7 @@ struct VehicleListView: View {
         }
         .contentMargins(.bottom, 88, for: .scrollContent) // keep the last row clear of the SOS button
         .overlay(alignment: .bottomTrailing) { SOSFloatingButton { rescuePresented = true }.padding() }
-        .navigationTitle("Phương tiện")
+        .ivList().navigationTitle("Phương tiện")
         .toolbar {
             Button { adding = true } label: { Label("Thêm xe", systemImage: "plus") }
         }
@@ -63,9 +63,9 @@ struct AddVehicleView: View {
     @State private var segment = CarSegment.ab
     @State private var isScanning = false
     @State private var error: String?
-    var body: some View { Form { Section("Quét đăng ký xe") { PhotosPicker(selection: $photo, matching: .images) { Label("Chọn ảnh đăng ký", systemImage: "doc.viewfinder") }.disabled(isScanning).onChange(of: photo) { _, item in Task { await recognize(item) } }; if isScanning { ProgressView("Đang nhận dạng...") }; Text("OCR chỉ điền nháp. Hãy kiểm tra và xác nhận trước khi lưu.").font(.iv(.caption)).foregroundStyle(.secondary); if let error { Text(error).foregroundStyle(IVColor.sosText) } }
+    var body: some View { Form { Section("Quét đăng ký xe") { PhotosPicker(selection: $photo, matching: .images) { Label("Chọn ảnh đăng ký", systemImage: "doc.viewfinder") }.disabled(isScanning).onChange(of: photo) { _, item in Task { await recognize(item) } }; if isScanning { ProgressView("Đang nhận dạng...") }; Text("OCR chỉ điền nháp. Hãy kiểm tra và xác nhận trước khi lưu.").font(.iv(.caption)).foregroundStyle(IVColor.muted); if let error { Text(error).foregroundStyle(IVColor.sosText) } }
         Section("Thông tin đã kiểm tra") { TextField("Biển số", text: $plate).textInputAutocapitalization(.characters); TextField("VIN / số khung", text: $vin).textInputAutocapitalization(.characters); TextField("Hãng", text: $manufacturer); TextField("Mẫu xe", text: $model); Stepper("Năm: \(String(year))", value: $year, in: 1980...Calendar.current.component(.year, from: .now) + 1); LabeledContent("ODO (km)") { TextField("ODO (km)", value: $odometer, format: .number).keyboardType(.numberPad).multilineTextAlignment(.trailing) }; Picker("Loại xe", selection: $type) { ForEach(VehicleType.allCases, id: \.self) { Text($0.rawValue).tag($0) } }; Picker("Động lực", selection: $propulsion) { ForEach(PropulsionType.allCases, id: \.self) { Text($0.rawValue).tag($0) } }; if type == .car { Picker("Phân khúc", selection: $segment) { ForEach(CarSegment.allCases, id: \.self) { Text($0.rawValue).tag($0) } } } }
-    }.scrollDismissesKeyboard(.immediately).navigationTitle("Thêm phương tiện").navigationBarTitleDisplayMode(.inline).toolbar { ToolbarItem(placement: .cancellationAction) { Button("Hủy") { dismiss() } }; ToolbarItem(placement: .confirmationAction) { Button("Xác nhận") { let vehicle = Vehicle(ownerID: store.vehicles.first?.ownerID ?? UUID(), plateNumber: plate, vin: vin, manufacturer: manufacturer, model: model, modelYear: year, vehicleType: type, propulsionType: propulsion, odometer: odometer, carSegment: type == .car ? segment : nil); Task { if await store.attempt({ try await store.addVehicle(vehicle) }) { dismiss() } } }.disabled(plate.trimmingCharacters(in: .whitespaces).isEmpty || manufacturer.isEmpty || model.isEmpty) } } }
+    }.scrollDismissesKeyboard(.immediately).ivList().navigationTitle("Thêm phương tiện").navigationBarTitleDisplayMode(.inline).toolbar { ToolbarItem(placement: .cancellationAction) { Button("Hủy") { dismiss() } }; ToolbarItem(placement: .confirmationAction) { Button("Xác nhận") { let vehicle = Vehicle(ownerID: store.vehicles.first?.ownerID ?? UUID(), plateNumber: plate, vin: vin, manufacturer: manufacturer, model: model, modelYear: year, vehicleType: type, propulsionType: propulsion, odometer: odometer, carSegment: type == .car ? segment : nil); Task { if await store.attempt({ try await store.addVehicle(vehicle) }) { dismiss() } } }.disabled(plate.trimmingCharacters(in: .whitespaces).isEmpty || manufacturer.isEmpty || model.isEmpty) } } }
     private func recognize(_ item: PhotosPickerItem?) async { guard let item else { return }; error = nil; isScanning = true; defer { isScanning = false }
         do {
             guard let data = try await item.loadTransferable(type: Data.self) else { throw CocoaError(.fileReadCorruptFile) }
@@ -112,7 +112,7 @@ struct VehicleDetailView: View {
                 } footer: { Text("Xóa cả lịch sử bảo dưỡng, chi phí, báo giá và lịch hẹn của xe này.") }
                 // Rescue pricing uses the selected vehicle, so select this one first.
                 Section { RescueButton { store.selectedVehicleID = vehicleID; rescuePresented = true }.listRowInsets(.init()).listRowBackground(Color.clear) }
-            }.scrollDismissesKeyboard(.immediately).navigationTitle("\(vehicle.manufacturer) \(vehicle.model)")
+            }.scrollDismissesKeyboard(.immediately).ivList().navigationTitle("\(vehicle.manufacturer) \(vehicle.model)")
         } else { IVEmptyState(icon: "car", title: "Không tìm thấy xe", detail: "Xe này đã bị xóa.") }
     }
 
@@ -132,7 +132,7 @@ struct AddFirstVehiclePrompt: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Label("Chưa có xe", systemImage: "car.badge.gearshape").font(.iv(.title3, .black))
-            Text(detail).font(.iv(.subheadline)).foregroundStyle(.secondary)
+            Text(detail).font(.iv(.subheadline)).foregroundStyle(IVColor.muted)
             Button { adding = true } label: { Label("Thêm xe", systemImage: "plus") }.buttonStyle(.ivPrimary)
         }
         .frame(maxWidth: .infinity, alignment: .leading).ivSurface()

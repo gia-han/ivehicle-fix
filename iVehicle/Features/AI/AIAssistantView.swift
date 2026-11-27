@@ -20,9 +20,9 @@ struct AIAssistantView: View {
                 LazyVStack(alignment: .leading, spacing: 12) {
                     if messages.isEmpty {
                         VStack(alignment: .leading, spacing: 12) {
-                            Label("iVehicle AI", systemImage: "sparkles").font(.iv(.title3, .bold)).foregroundStyle(IVColor.primary)
+                            Label("iVehicle AI", systemImage: "bubble.left.and.text.bubble.right.fill").font(.iv(.title3, .bold)).foregroundStyle(IVColor.primary)
                             Text(vehicle.map { "Hỏi về bảo dưỡng, chi phí hoặc đèn cảnh báo của \($0.manufacturer) \($0.model)." } ?? "Hỏi về bảo dưỡng, chi phí hoặc đèn cảnh báo.")
-                            Text("AI có thể sai và không thay thế kỹ thuật viên. Gặp cảnh báo an toàn, hãy dừng xe và gọi cứu hộ.").font(.iv(.footnote)).foregroundStyle(.secondary)
+                            Text("AI có thể sai và không thay thế kỹ thuật viên. Gặp cảnh báo an toàn, hãy dừng xe và gọi cứu hộ.").font(.iv(.footnote)).foregroundStyle(IVColor.muted)
                         }.ivSurface()
                         ForEach(suggestions, id: \.self) { suggestion in
                             Button { send(suggestion) } label: { Label(suggestion, systemImage: "text.bubble").frame(maxWidth: .infinity, alignment: .leading) }.buttonStyle(.ivChip)
@@ -30,7 +30,7 @@ struct AIAssistantView: View {
                     }
                     ForEach(messages) { message in bubble(message).id(message.id) }
                     if thinking {
-                        HStack(spacing: 8) { ProgressView(); Text("iVehicle AI đang trả lời…").foregroundStyle(.secondary) }.id("thinking")
+                        HStack(spacing: 8) { ProgressView(); Text("iVehicle AI đang trả lời…").foregroundStyle(IVColor.muted) }.id("thinking")
                     }
                 }.padding()
             }

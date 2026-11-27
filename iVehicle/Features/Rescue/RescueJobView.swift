@@ -19,14 +19,14 @@ struct RescueListView: View {
         List(store.rescues) { job in
             NavigationLink { RescueJobView(jobID: job.id) } label: {
                 VStack(alignment: .leading, spacing: 4) {
-                    HStack { Text(job.problem.rawValue).font(.iv(.headline)); Spacer(); IVStatusBadge(text: job.statusTitle, color: job.isOpen ? IVColor.accentText : job.status == "completed" ? IVColor.success : .secondary) }
-                    Text(job.createdAt.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened, locale: .vi))).font(.iv(.caption)).foregroundStyle(.secondary)
+                    HStack { Text(job.problem.rawValue).font(.iv(.headline)); Spacer(); IVStatusBadge(text: job.statusTitle, color: job.isOpen ? IVColor.accentText : job.status == "completed" ? IVColor.success : IVColor.muted) }
+                    Text(job.createdAt.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened, locale: .vi))).font(.iv(.caption)).foregroundStyle(IVColor.muted)
                 }
             }
         }
         .overlay { if store.rescues.isEmpty { IVEmptyState(icon: "sos", title: "Chưa có yêu cầu cứu hộ", detail: "Khi cần hỗ trợ trên đường, hãy bấm SOS.") } }
         .refreshable { await store.refresh() }
-        .navigationTitle("Cứu hộ của bạn")
+        .ivList().navigationTitle("Cứu hộ của bạn")
     }
 }
 
@@ -47,7 +47,7 @@ struct RescueJobView: View {
                 Section {
                     VStack(alignment: .leading, spacing: 6) {
                         Text(job.statusTitle).font(.iv(.title2, .black)).foregroundStyle(["cancelled", "unresolved"].contains(job.status) ? IVColor.sosText : IVColor.ink)
-                        if let technician = job.technicianName { Label(technician, systemImage: "person.badge.shield.checkmark").font(.iv(.subheadline)).foregroundStyle(.secondary) }
+                        if let technician = job.technicianName { Label(technician, systemImage: "person.badge.shield.checkmark").font(.iv(.subheadline)).foregroundStyle(IVColor.muted) }
                     }
                     if let phone = job.technicianPhone, let url = URL(string: "tel:\(phone)") {
                         Link(destination: url) { Label("Gọi kỹ thuật viên", systemImage: "phone.fill").font(.iv(.headline, .bold)) }
@@ -90,8 +90,8 @@ struct RescueJobView: View {
                     ForEach(Array(job.events.reversed().enumerated()), id: \.offset) { _, event in
                         VStack(alignment: .leading, spacing: 2) {
                             Text(RescueJob.title(event.status)).font(.iv(.subheadline, .bold))
-                            if !event.note.isEmpty { Text(event.note).font(.iv(.subheadline)).foregroundStyle(.secondary) }
-                            Text(event.occurredAt.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened, locale: .vi))).font(.iv(.caption)).foregroundStyle(.secondary)
+                            if !event.note.isEmpty { Text(event.note).font(.iv(.subheadline)).foregroundStyle(IVColor.muted) }
+                            Text(event.occurredAt.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened, locale: .vi))).font(.iv(.caption)).foregroundStyle(IVColor.muted)
                         }
                     }
                 }
@@ -113,7 +113,7 @@ struct RescueJobView: View {
                 .disabled(ask == .reportProblem && reason.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 Button("Thôi", role: .cancel) {}
             } message: { ask in Text(ask == .reportProblem ? "Kỹ thuật viên sẽ xử lý tiếp." : "Kỹ thuật viên có thể gửi phương án khác.") }
-            .navigationTitle("Tiến độ cứu hộ")
+            .ivList().navigationTitle("Tiến độ cứu hộ")
             .refreshable { await store.refreshRescue(jobID) }
             .sensoryFeedback(.success, trigger: job.status)
         } else { IVEmptyState(icon: "sos", title: "Không tìm thấy yêu cầu", detail: "Yêu cầu cứu hộ này không còn trên máy.") }
@@ -131,7 +131,7 @@ struct RescueJobView: View {
             }
             LabeledContent("Xe cứu hộ", value: "\(van.name) · \(van.plateNumber)")
             if let eta = job.etaMinutes { LabeledContent("Dự kiến tới", value: "khoảng \(eta) phút") }
-            if let at = van.locatedAt { LabeledContent("Vị trí cập nhật", value: at.formatted(.relative(presentation: .named).locale(.vi))) } else { Text("Kỹ thuật viên chưa chia sẻ vị trí.").foregroundStyle(.secondary) }
+            if let at = van.locatedAt { LabeledContent("Vị trí cập nhật", value: at.formatted(.relative(presentation: .named).locale(.vi))) } else { Text("Kỹ thuật viên chưa chia sẻ vị trí.").foregroundStyle(IVColor.muted) }
         }
     }
 
@@ -139,7 +139,7 @@ struct RescueJobView: View {
         Section {
             ForEach(Array(quote.lines.enumerated()), id: \.offset) { _, line in LabeledContent("\(line.title) × \(line.quantity)", value: line.totalVND.formatted(.currency(code: "VND"))) }
             LabeledContent("Tổng") { Text(quote.totalVND.formatted(.currency(code: "VND"))).font(.iv(.body, .bold)) }
-            if !quote.note.isEmpty { Text(quote.note).font(.iv(.subheadline)).foregroundStyle(.secondary) }
+            if !quote.note.isEmpty { Text(quote.note).font(.iv(.subheadline)).foregroundStyle(IVColor.muted) }
             if job.status == "quote_sent" {
                 Button("Đồng ý và bắt đầu sửa") { Task { await store.attempt { try await store.decideRescueQuote(job.id, approve: true) } } }.font(.iv(.body, .bold))
                 Button("Từ chối báo giá", role: .destructive) { reason = ""; asking = .rejectQuote }
@@ -162,7 +162,7 @@ struct RescueJobView: View {
             let shown = job.reviewStars ?? stars
             HStack(spacing: 10) {
                 ForEach(1...5, id: \.self) { n in
-                    Button { stars = n } label: { Image(systemName: n <= shown ? "star.fill" : "star").font(.iv(.title2)).foregroundStyle(n <= shown ? IVColor.accent : .secondary) }
+                    Button { stars = n } label: { Image(systemName: n <= shown ? "star.fill" : "star").font(.iv(.title2)).foregroundStyle(n <= shown ? IVColor.accent : IVColor.muted) }
                         .buttonStyle(.plain).allowsHitTesting(job.reviewStars == nil).accessibilityLabel("\(n) sao")
                 }
             }
@@ -181,8 +181,8 @@ struct RescueJobView: View {
         return HStack(alignment: .top, spacing: 6) {
             ForEach(Array(RescueJob.milestones.enumerated()), id: \.offset) { index, name in
                 VStack(spacing: 6) {
-                    Capsule().fill(index <= reached ? IVColor.primaryFill : Color.secondary.opacity(0.25)).frame(height: 6)
-                    Text(name).font(.iv(.caption2, index == reached ? .bold : .regular)).foregroundStyle(index <= reached ? IVColor.ink : .secondary)
+                    Capsule().fill(index <= reached ? IVColor.primaryFill : IVColor.border).frame(height: 6)
+                    Text(name).font(.iv(.caption2, index == reached ? .bold : .regular)).foregroundStyle(index <= reached ? IVColor.ink : IVColor.muted)
                         .lineLimit(1).minimumScaleFactor(0.8)
                 }
                 .frame(maxWidth: .infinity)
@@ -204,7 +204,7 @@ struct RescuePhotoView: View {
     var body: some View {
         Button { enlarged = true } label: {
             ZStack {
-                if let image { Image(uiImage: image).resizable().scaledToFill() } else { Color.secondary.opacity(0.15); Image(systemName: failed ? "photo.badge.exclamationmark" : "photo").foregroundStyle(.secondary) }
+                if let image { Image(uiImage: image).resizable().scaledToFill() } else { IVColor.border.opacity(0.6); Image(systemName: failed ? "photo.badge.exclamationmark" : "photo").foregroundStyle(IVColor.muted) }
             }
             .frame(minWidth: 96, minHeight: 96).frame(height: 96).clipShape(RoundedRectangle(cornerRadius: 8))
         }

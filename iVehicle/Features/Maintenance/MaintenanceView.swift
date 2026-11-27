@@ -14,8 +14,8 @@ struct MaintenanceView: View {
             ForEach(records) { record in
                 VStack(alignment: .leading, spacing: 8) {
                     HStack { Text(record.title).font(.iv(.headline)); Spacer(); Text(record.costVND.formatted(.currency(code: "VND"))).font(.iv(.subheadline)) }
-                    Text("Thực hiện: \(record.performedAt.formatted(Date.FormatStyle(date: .abbreviated, time: .omitted, locale: .vi))) · \(record.odometer.formatted()) km").foregroundStyle(.secondary)
-                    if !current.contains(record.id) { Text("Đã có lần bảo dưỡng mới hơn").font(.iv(.caption)).foregroundStyle(.secondary) }
+                    Text("Thực hiện: \(record.performedAt.formatted(Date.FormatStyle(date: .abbreviated, time: .omitted, locale: .vi))) · \(record.odometer.formatted()) km").foregroundStyle(IVColor.muted)
+                    if !current.contains(record.id) { Text("Đã có lần bảo dưỡng mới hơn").font(.iv(.caption)).foregroundStyle(IVColor.muted) }
                     else if let vehicle = store.vehicles.first(where: { $0.id == record.vehicleID }) {
                         let due = MaintenanceScheduler.calculate(record: record, currentOdometer: vehicle.odometer)
                         Text(due.isOverdue ? "Quá hạn" : "Còn \(due.remainingDays) ngày / \(due.remainingKilometres.formatted()) km").foregroundStyle(due.isOverdue ? IVColor.sosText : IVColor.success)
@@ -23,7 +23,7 @@ struct MaintenanceView: View {
                 }
             }
         }
-        .navigationTitle("Bảo dưỡng")
+        .ivList().navigationTitle("Bảo dưỡng")
         .toolbar { if vehicleID != nil { Button { adding = true } label: { Label("Thêm lần bảo dưỡng", systemImage: "plus") } } }
         .sheet(isPresented: $adding) { if let vehicleID { NavigationStack { AddMaintenanceView(vehicleID: vehicleID) } } }
     }
@@ -51,7 +51,7 @@ struct AddMaintenanceView: View {
             Section { Stepper("Mỗi \(intervalDays) ngày", value: $intervalDays, in: 30...730, step: 30); Stepper("Hoặc mỗi \(intervalKilometres.formatted()) km", value: $intervalKilometres, in: 1_000...40_000, step: 1_000) } header: { Text("Chu kỳ") } footer: { Text("Đến hạn khi chạm mốc nào trước.") }
         }
         .scrollDismissesKeyboard(.immediately)
-        .navigationTitle("Thêm bảo dưỡng").navigationBarTitleDisplayMode(.inline)
+        .ivList().navigationTitle("Thêm bảo dưỡng").navigationBarTitleDisplayMode(.inline)
         .onAppear { odometer = odometer ?? store.vehicles.first { $0.id == vehicleID }?.odometer }
         .toolbar {
             ToolbarItem(placement: .cancellationAction) { Button("Hủy") { dismiss() } }

@@ -54,7 +54,7 @@ struct BookingFlowView: View {
         VStack(alignment: .leading, spacing: 12) {
             IVSectionHeader(title: "Chọn gói dịch vụ")
             if store.selectedVehicle == nil { AddFirstVehiclePrompt(detail: "Bảng giá tùy loại xe. Thêm xe để chọn gói dịch vụ.") }
-            if let vehicle = store.selectedVehicle { Text("Bảng giá cho \(vehicle.serviceClass.title) · \(vehicle.manufacturer) \(vehicle.model)").font(.iv(.subheadline)).foregroundStyle(.secondary) }
+            if let vehicle = store.selectedVehicle { Text("Bảng giá cho \(vehicle.serviceClass.title) · \(vehicle.manufacturer) \(vehicle.model)").font(.iv(.subheadline)).foregroundStyle(IVColor.muted) }
             ForEach(store.selectedVehicle.map(store.packages(for:)) ?? []) { item in
                 Button { package = item } label: { PackageCard(package: item, selected: package == item) }.buttonStyle(.plain)
             }
@@ -68,7 +68,7 @@ struct BookingFlowView: View {
                     HStack { IVSectionHeader(title: "Phương tiện áp dụng"); Spacer(); VehicleSwitchMenu() }
                     HStack(spacing: 12) {
                         Image(systemName: vehicle.vehicleType == .motorcycle ? "motorcycle.fill" : "car.side.fill").font(.iv(.title2)).foregroundStyle(IVColor.primary).accessibilityHidden(true)
-                        VStack(alignment: .leading, spacing: 4) { Text("\(vehicle.manufacturer) \(vehicle.model)").font(.iv(.headline)); HStack { PlateChip(plate: vehicle.plateNumber); Text("ODO: \(vehicle.odometer.formatted()) km").font(.iv(.subheadline)).foregroundStyle(.secondary) } }
+                        VStack(alignment: .leading, spacing: 4) { Text("\(vehicle.manufacturer) \(vehicle.model)").font(.iv(.headline)); HStack { PlateChip(plate: vehicle.plateNumber); Text("ODO: \(vehicle.odometer.formatted()) km").font(.iv(.subheadline)).foregroundStyle(IVColor.muted) } }
                     }
                 }.ivSurface()
             }
@@ -84,7 +84,7 @@ struct BookingFlowView: View {
                     Button { branch = item } label: {
                         HStack(alignment: .top, spacing: 12) {
                             Image(systemName: branch == item ? "mappin.circle.fill" : "mappin.circle").font(.iv(.title2)).foregroundStyle(IVColor.primary)
-                            VStack(alignment: .leading, spacing: 4) { Text(item.name).font(.iv(.headline)); Text(item.address).font(.iv(.subheadline)).foregroundStyle(.secondary); Text("Giờ mở: \(item.openingHour):00 – \(item.closingHour):00").font(.iv(.caption)).foregroundStyle(.secondary) }
+                            VStack(alignment: .leading, spacing: 4) { Text(item.name).font(.iv(.headline)); Text(item.address).font(.iv(.subheadline)).foregroundStyle(IVColor.muted); Text("Giờ mở: \(item.openingHour):00 – \(item.closingHour):00").font(.iv(.caption)).foregroundStyle(IVColor.muted) }
                             Spacer(minLength: 0)
                         }.selectableCard(branch == item)
                     }.buttonStyle(.plain).accessibilityAddTraits(branch == item ? .isSelected : [])
@@ -102,7 +102,7 @@ struct BookingFlowView: View {
                             }
                         }
                     }
-                    if slots.isEmpty { Text("Hết khung giờ trong ngày này. Vui lòng chọn ngày khác.").font(.iv(.subheadline)).foregroundStyle(.secondary) }
+                    if slots.isEmpty { Text("Hết khung giờ trong ngày này. Vui lòng chọn ngày khác.").font(.iv(.subheadline)).foregroundStyle(IVColor.muted) }
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 76))], spacing: 8) {
                         ForEach(slots, id: \.self) { time in
                             Button { slot = time } label: { Text(time.formatted(Date.FormatStyle(date: .omitted, time: .shortened, locale: .vi))).font(.iv(.subheadline, .semibold)).frame(maxWidth: .infinity, minHeight: 44).selectableCard(slot == time, padding: 0) }.buttonStyle(.plain).accessibilityAddTraits(slot == time ? .isSelected : [])
@@ -124,7 +124,7 @@ struct BookingFlowView: View {
                 Divider()
                 if let package { LabeledContent("Giá tham khảo") { Text(package.priceVND.formatted(.currency(code: "VND"))).font(.iv(.title3, .bold)) } }
             }.ivSurface()
-            Text("Giá cuối cùng do chi nhánh xác nhận sau khi kiểm tra xe.").font(.iv(.caption)).foregroundStyle(.secondary)
+            Text("Giá cuối cùng do chi nhánh xác nhận sau khi kiểm tra xe.").font(.iv(.caption)).foregroundStyle(IVColor.muted)
         }
     }
 
@@ -145,7 +145,7 @@ private struct StepIndicator: View {
     private let titles = ["Gói dịch vụ", "Thời gian & Trạm", "Xác nhận"]
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack { Text("Tiến trình đặt hẹn".uppercased()).font(.iv(.caption, .bold)).foregroundStyle(IVColor.primary); Spacer(); Text("Bước \(step) / 3").font(.iv(.caption, .semibold)).foregroundStyle(.secondary) }
+            Text("Bước \(step) / 3").font(.iv(.caption, .semibold)).foregroundStyle(IVColor.muted)
             HStack(alignment: .top, spacing: 0) {
                 ForEach(1...3, id: \.self) { index in
                     // Only finished steps are tappable; .disabled() would also dim the current step.
@@ -160,9 +160,9 @@ private struct StepIndicator: View {
         VStack(spacing: 6) {
             ZStack {
                 Circle().fill(index < step ? IVColor.primaryFill : index == step ? IVColor.accent : IVColor.surface).overlay { Circle().strokeBorder(IVColor.ink.opacity(index > step ? 0.3 : 1), lineWidth: 2) }
-                if index < step { Image(systemName: "checkmark").font(.iv(.headline)).foregroundStyle(.white) } else { Text("\(index)").font(.iv(.headline)).foregroundStyle(index == step ? IVColor.onAccent : .secondary) }
+                if index < step { Image(systemName: "checkmark").font(.iv(.headline)).foregroundStyle(.white) } else { Text("\(index)").font(.iv(.headline)).foregroundStyle(index == step ? IVColor.onAccent : IVColor.muted) }
             }.frame(width: 40, height: 40)
-            Text(titles[index - 1]).font(.iv(.caption, index == step ? .bold : .regular)).foregroundStyle(index > step ? .secondary : IVColor.ink).multilineTextAlignment(.center)
+            Text(titles[index - 1]).font(.iv(.caption, index == step ? .bold : .regular)).foregroundStyle(index > step ? IVColor.muted : IVColor.ink).multilineTextAlignment(.center)
         }.frame(maxWidth: .infinity)
     }
 }
@@ -172,7 +172,7 @@ private struct PackageCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(package.title).font(.iv(.headline))
-            Text(package.detail).font(.iv(.subheadline)).foregroundStyle(.secondary)
+            Text(package.detail).font(.iv(.subheadline)).foregroundStyle(IVColor.muted)
             Divider()
             HStack { Text("Giá tham khảo").font(.iv(.subheadline)); Spacer(); Text(package.priceVND.formatted(.currency(code: "VND"))).font(.iv(.headline)).foregroundStyle(IVColor.primary) }
         }.selectableCard(selected).accessibilityElement(children: .combine).accessibilityAddTraits(selected ? .isSelected : [])

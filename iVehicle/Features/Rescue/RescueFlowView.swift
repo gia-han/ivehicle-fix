@@ -23,12 +23,12 @@ struct RescueFlowView: View {
                     if let nearest {
                         LabeledContent("Kéo về", value: nearest.branch.name)
                         LabeledContent("Quãng đường ước tính", value: "≈ \(towKM.formatted(.number.precision(.fractionLength(1)).locale(.vi))) km")
-                        Text("Tự tính từ vị trí của bạn tới chi nhánh gần nhất. Vị trí chi nhánh đang là tạm nên có thể lệch khoảng 3 km.").font(.iv(.caption)).foregroundStyle(.secondary)
+                        Text("Tự tính từ vị trí của bạn tới chi nhánh gần nhất. Vị trí chi nhánh đang là tạm nên có thể lệch khoảng 3 km.").font(.iv(.caption)).foregroundStyle(IVColor.muted)
                     } else {
                         LabeledContent("Quãng đường kéo (km)") { TextField("Quãng đường kéo (km)", value: $distance, format: .number).keyboardType(.decimalPad).multilineTextAlignment(.trailing) }
-                        Text("Cho phép lấy vị trí ở trên để tự tính quãng đường tới chi nhánh iVehicle gần nhất.").font(.iv(.caption)).foregroundStyle(.secondary)
+                        Text("Cho phép lấy vị trí ở trên để tự tính quãng đường tới chi nhánh iVehicle gần nhất.").font(.iv(.caption)).foregroundStyle(IVColor.muted)
                     }
-                } }; Section("Giá minh bạch") { LabeledContent("Phí ước tính", value: estimate.formatted(.currency(code: "VND"))); if RescuePricingEngine.isAfterHours(.now) { Text("Đã gồm phụ phí ngoài giờ (22:00–06:00).").font(.iv(.caption)).foregroundStyle(IVColor.accentText) }; Text("Giá cuối cùng do gara xác nhận theo quãng đường, thời điểm và dịch vụ phát sinh.").font(.iv(.caption)).foregroundStyle(.secondary); if store.selectedVehicle == nil { AddFirstVehiclePrompt(detail: "Cần biết loại xe để điều xe cứu hộ phù hợp. Thêm xe rồi gửi yêu cầu.").listRowInsets(.init()).listRowBackground(Color.clear) } else { Button(sending ? "Đang gửi…" : "Xác nhận yêu cầu") { send() }.disabled(sending).buttonStyle(.ivPrimary) } } } }.scrollDismissesKeyboard(.immediately).navigationTitle("Cứu hộ").toolbar { Button("Đóng") { dismiss() } } }
+                } }; Section("Chi phí") { LabeledContent("Phí ước tính", value: estimate.formatted(.currency(code: "VND"))); if RescuePricingEngine.isAfterHours(.now) { Text("Đã gồm phụ phí ngoài giờ (22:00–06:00).").font(.iv(.caption)).foregroundStyle(IVColor.accentText) }; Text("Giá cuối cùng do gara xác nhận theo quãng đường, thời điểm và dịch vụ phát sinh.").font(.iv(.caption)).foregroundStyle(IVColor.muted); if store.selectedVehicle == nil { AddFirstVehiclePrompt(detail: "Cần biết loại xe để điều xe cứu hộ phù hợp. Thêm xe rồi gửi yêu cầu.").listRowInsets(.init()).listRowBackground(Color.clear) } else { Button(sending ? "Đang gửi…" : "Xác nhận yêu cầu") { send() }.disabled(sending).buttonStyle(.ivPrimary) } } } }.scrollDismissesKeyboard(.immediately).ivList().navigationTitle("Cứu hộ").toolbar { Button("Đóng") { dismiss() } } }
 
     /// The server (or, offline, the app) settles the price; show that one after sending.
     private func send() {

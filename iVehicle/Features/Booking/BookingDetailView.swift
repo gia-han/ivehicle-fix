@@ -48,7 +48,7 @@ struct BookingDetailView: View {
                 }
                 Section("Chi nhánh") {
                     LabeledContent(booking.branch.name, value: "\(booking.branch.openingHour):00–\(booking.branch.closingHour):00")
-                    if !booking.branch.address.isEmpty { Text(booking.branch.address).foregroundStyle(.secondary) }
+                    if !booking.branch.address.isEmpty { Text(booking.branch.address).foregroundStyle(IVColor.muted) }
                     if let lat = booking.branch.latitude, let lon = booking.branch.longitude, let url = URL(string: "https://maps.apple.com/?daddr=\(lat),\(lon)") {
                         Link(destination: url) { Label("Chỉ đường tới chi nhánh", systemImage: "arrow.triangle.turn.up.right.diamond.fill") }
                     }
@@ -62,7 +62,7 @@ struct BookingDetailView: View {
                     } footer: { Text("Chi nhánh sẽ được báo khi bạn hủy.") }
                 }
             }
-            .navigationTitle("Chi tiết lịch hẹn")
+            .ivList().navigationTitle("Chi tiết lịch hẹn")
             .sensoryFeedback(.warning, trigger: booking.status) { _, new in new == "cancelled" }
         } else { IVEmptyState(icon: "calendar", title: "Không tìm thấy lịch hẹn", detail: "Lịch hẹn này không còn tồn tại.") }
     }

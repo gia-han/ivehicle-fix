@@ -5,20 +5,23 @@ import CoreText
 enum IVSpacing { static let xs: CGFloat = 6, sm: CGFloat = 10, md: CGFloat = 16, lg: CGFloat = 24, xl: CGFloat = 32 }
 enum IVRadius { static let card: CGFloat = 22, control: CGFloat = 14 }
 
-/// Blue = trust, orange = action, red = SOS only, green = success. Pairs checked against WCAG 2.1 (≥ 4.5:1 for text).
+/// Vietnamese road-sign palette: warm sign-paper ground, asphalt ink, sign blue for information, sign yellow for the one action,
+/// rescue red for SOS only. Every text pair checked against WCAG 2.1 (≥ 4.5:1) in both modes.
 enum IVColor {
-    static let primary = dynamic(0x1D4ED8, 0x60A5FA)      // text/tint
-    static let primaryFill = Color(hex: 0x1D4ED8)          // fill under white text in both modes (6.7:1)
-    static let accent = Color(hex: 0xF97316)               // CTA fill; label uses onAccent (white would be 2.8:1)
-    static let onAccent = Color(hex: 0x0F172A)
-    static let accentText = dynamic(0xC2410C, 0xFB923C)
-    static let sos = Color(hex: 0xDC2626)                  // SOS fill, white label 4.8:1
-    static let sosText = dynamic(0xDC2626, 0xF87171)
-    static let success = dynamic(0x15803D, 0x4ADE80)
-    static let background = dynamic(0xF8FAFC, 0x020617)
-    static let surface = dynamic(0xFFFFFF, 0x0F172A)
-    static let ink = dynamic(0x0F172A, 0xF1F5F9)
-    static let border = dynamic(0xE2E8F0, 0x334155)
+    static let primary = dynamic(0x0A4FA3, 0x82B4F2)      // text/tint
+    static let primaryFill = Color(hex: 0x0A4FA3)          // fill under white text in both modes (7.9:1)
+    static let accent = Color(hex: 0xF6C026)               // sign yellow, CTA fill; label uses onAccent (10.6:1)
+    static let onAccent = Color(hex: 0x16181B)
+    static let accentText = dynamic(0x8A5A00, 0xF6C026)
+    static let sos = Color(hex: 0xC81E1E)                  // SOS fill, white label 5.7:1
+    static let sosText = dynamic(0xB3261E, 0xFF8A80)
+    static let success = dynamic(0x1F6B45, 0x6FCF97)
+    static let background = dynamic(0xF3F0E8, 0x14171A)
+    static let surface = dynamic(0xFFFFFF, 0x1C1C1E)       // matches grouped-list rows so forms and cards read as one surface
+    static let ink = dynamic(0x16181B, 0xEDEAE2)
+    static let muted = dynamic(0x5E5A50, 0xA39E92)         // secondary text, warm instead of system gray
+    static let border = dynamic(0xD9D4C7, 0x3A3F45)
+    static let asphalt = Color(hex: 0x16181B)              // fixed dark panel (quote waiting for approval)
 
     private static func dynamic(_ light: UInt32, _ dark: UInt32) -> Color {
         Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(Color(hex: dark)) : UIColor(Color(hex: light)) })
@@ -91,8 +94,8 @@ struct IVPrimaryButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.font(.iv(.headline, .heavy)).frame(maxWidth: .infinity).padding(.vertical, 14)
-            .foregroundStyle(IVColor.onAccent.opacity(isEnabled ? 1 : 0.5))
-            .ivBrutal(isEnabled ? IVColor.accent : IVColor.accent.opacity(0.35), radius: IVRadius.control, shadow: isEnabled ? 4 : 0, pressed: configuration.isPressed)
+            .foregroundStyle(isEnabled ? IVColor.onAccent : IVColor.muted)
+            .ivBrutal(isEnabled ? IVColor.accent : IVColor.border, radius: IVRadius.control, shadow: isEnabled ? 4 : 0, pressed: configuration.isPressed)
             .animation(.snappy(duration: 0.12), value: configuration.isPressed)
     }
 }
@@ -138,12 +141,17 @@ struct SOSFloatingButton: View {
 
 struct IVSectionHeader: View {
     let title: String
-    var body: some View { Label { Text(title.uppercased()).font(.iv(.footnote, .heavy)).tracking(0.8) } icon: { RoundedRectangle(cornerRadius: 2).frame(width: 8, height: 8) }.foregroundStyle(IVColor.ink).accessibilityAddTraits(.isHeader) }
+    var body: some View { Text(title).font(.iv(.title3, .bold)).foregroundStyle(IVColor.ink).padding(.top, 6).accessibilityAddTraits(.isHeader) }
 }
 
 struct IVStatusBadge: View {
     let text: String; var color: Color = IVColor.primary
     var body: some View { Text(text).font(.iv(.caption, .bold)).padding(.horizontal, 10).padding(.vertical, 5).foregroundStyle(color).background(color.opacity(0.13), in: Capsule()).overlay { Capsule().strokeBorder(color, lineWidth: 1.5) }.accessibilityLabel("Trạng thái: \(text)") }
+}
+
+extension View {
+    /// Grouped lists and forms sit on the app's sign-paper ground instead of system gray.
+    func ivList() -> some View { scrollContentBackground(.hidden).background(IVColor.background) }
 }
 
 struct IVEmptyState: View { let icon: String; let title: String; let detail: String; var body: some View { ContentUnavailableView(title, systemImage: icon, description: Text(detail)) } }
