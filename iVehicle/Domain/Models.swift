@@ -102,6 +102,11 @@ public struct RescueJob: Identifiable, Codable, Hashable, Sendable {
         self.latitude = latitude; self.longitude = longitude; self.parts = parts; self.photoIDs = photoIDs; self.rescueVehicle = rescueVehicle
     }
     public var isOpen: Bool { !["completed", "cancelled", "unresolved"].contains(status) }
+    /// The ETA only while the van's position is recent; an old position would make it a guess shown as fact.
+    public func liveEtaMinutes(now: Date = .now, maxAge: TimeInterval = 15 * 60) -> Int? {
+        guard let eta = etaMinutes, let at = rescueVehicle?.locatedAt, now.timeIntervalSince(at) <= maxAge else { return nil }
+        return eta
+    }
     /// The five milestones the customer follows; dispatch's quote review counts as still on site, hand-over as reaching "Xong".
     public static let milestones = ["Đang tới", "Đã tới", "Báo giá", "Đang sửa", "Xong"]
     /// Last milestone reached, -1 before the technician sets off.

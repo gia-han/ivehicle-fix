@@ -43,7 +43,7 @@ struct BookingDetailView: View {
                     LabeledContent("Trạng thái", value: booking.statusText)
                     LabeledContent("Gói", value: booking.package.title)
                     LabeledContent("Giá dự kiến", value: booking.package.priceVND.formatted(.currency(code: "VND")))
-                    LabeledContent("Thời gian", value: booking.startsAt.formatted(Date.FormatStyle(date: .complete, time: .shortened, locale: .vi)))
+                    LabeledContent("Thời gian", value: booking.startsAt.bookingTimeText)
                     if let vehicle = store.vehicles.first(where: { $0.id == booking.vehicleID }) { LabeledContent("Xe", value: "\(vehicle.manufacturer) \(vehicle.model) · \(vehicle.plateNumber)") }
                 }
                 Section("Chi nhánh") {

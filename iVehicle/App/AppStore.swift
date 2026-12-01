@@ -62,11 +62,11 @@ final class AppStore {
     func packages(for vehicle: Vehicle) -> [ServicePackage] { packages.filter { $0.serviceClass == vehicle.serviceClass } }
     // shortcut: temporary branches placed near each district centre (may be ~3 km off); replace with the real shop addresses and coordinates
     let branches: [ServiceBranch] = [
-        .init(id: "q7", name: "iVehicle Quận 7", address: "Quận 7, TP.HCM (vị trí tạm)", openingHour: 8, closingHour: 18, latitude: 10.7340, longitude: 106.7215),
-        .init(id: "q10", name: "iVehicle Quận 10", address: "Quận 10, TP.HCM (vị trí tạm)", openingHour: 8, closingHour: 18, latitude: 10.7726, longitude: 106.6680),
-        .init(id: "binh-tan", name: "iVehicle Bình Tân", address: "Quận Bình Tân, TP.HCM (vị trí tạm)", openingHour: 8, closingHour: 18, latitude: 10.7652, longitude: 106.6039),
-        .init(id: "phu-nhuan", name: "iVehicle Phú Nhuận", address: "Quận Phú Nhuận, TP.HCM (vị trí tạm)", openingHour: 8, closingHour: 18, latitude: 10.7995, longitude: 106.6804),
-        .init(id: "thu-duc", name: "iVehicle Thủ Đức", address: "TP. Thủ Đức, TP.HCM (vị trí tạm)", openingHour: 8, closingHour: 18, latitude: 10.8500, longitude: 106.7718)
+        .init(id: "q7", name: "iVehicle Quận 7", address: "Quận 7, TP.HCM", openingHour: 8, closingHour: 18, latitude: 10.7340, longitude: 106.7215),
+        .init(id: "q10", name: "iVehicle Quận 10", address: "Quận 10, TP.HCM", openingHour: 8, closingHour: 18, latitude: 10.7726, longitude: 106.6680),
+        .init(id: "binh-tan", name: "iVehicle Bình Tân", address: "Quận Bình Tân, TP.HCM", openingHour: 8, closingHour: 18, latitude: 10.7652, longitude: 106.6039),
+        .init(id: "phu-nhuan", name: "iVehicle Phú Nhuận", address: "Quận Phú Nhuận, TP.HCM", openingHour: 8, closingHour: 18, latitude: 10.7995, longitude: 106.6804),
+        .init(id: "thu-duc", name: "iVehicle Thủ Đức", address: "TP. Thủ Đức, TP.HCM", openingHour: 8, closingHour: 18, latitude: 10.8500, longitude: 106.7718)
     ]
     var offline = false
     var lastUpdated = Date.now

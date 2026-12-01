@@ -15,12 +15,12 @@ struct ProfileView: View {
                 if let account = store.account {
                     LabeledContent("Email", value: account.email ?? "Ẩn qua Apple")
                     HStack {
-                        TextField("Tên hiển thị", text: $name).textContentType(.name).focused($nameFocused).submitLabel(.done)
+                        Text("Tên").frame(width: 92, alignment: .leading); TextField("Tên hiển thị", text: $name).textContentType(.name).focused($nameFocused).submitLabel(.done)
                         Button("Lưu") { nameFocused = false; Task { await store.attempt { try await store.updateDisplayName(name) } } }
                             .buttonStyle(.bordered).disabled(name.trimmingCharacters(in: .whitespaces) == account.displayName)
                     }
                     HStack {
-                        TextField("Số điện thoại", text: $phone).keyboardType(.phonePad).textContentType(.telephoneNumber).focused($nameFocused)
+                        Text("Điện thoại").frame(width: 92, alignment: .leading); TextField("Số điện thoại", text: $phone).keyboardType(.phonePad).textContentType(.telephoneNumber).focused($nameFocused)
                         Button("Lưu") { nameFocused = false; Task { await store.attempt { try await store.updatePhone(PhoneNumber.normalized(phone) ?? "") } } }
                             .buttonStyle(.bordered).disabled((PhoneNumber.normalized(phone) == nil && !phone.isEmpty) || (PhoneNumber.normalized(phone) ?? "") == (account.phone ?? ""))
                     }

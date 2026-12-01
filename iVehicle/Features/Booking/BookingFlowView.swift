@@ -20,7 +20,7 @@ struct BookingFlowView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 if let booked {
-                    ContentUnavailableView { Label { Text("Đã gửi yêu cầu đặt lịch").font(.iv(.title2, .black)) } icon: { Image(systemName: "checkmark.seal.fill").foregroundStyle(IVColor.success).symbolEffect(.bounce, options: .nonRepeating, value: booked.id) } } description: { Text("Mã \(booked.code) · \(booked.startsAt.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened, locale: .vi)))\n\(store.isConnected ? "Chi nhánh sẽ xác nhận lịch hẹn với bạn." : "Bản demo cục bộ: lịch hẹn chưa được gửi tới chi nhánh.")") }.transition(.scale(scale: 0.9).combined(with: .opacity))
+                    ContentUnavailableView { Label { Text("Đã gửi yêu cầu đặt lịch").font(.iv(.title2, .black)) } icon: { Image(systemName: "checkmark.seal.fill").foregroundStyle(IVColor.success).symbolEffect(.bounce, options: .nonRepeating, value: booked.id) } } description: { Text("Mã \(booked.code) · \(booked.startsAt.bookingTimeText)\n\(store.isConnected ? "Chi nhánh sẽ xác nhận lịch hẹn với bạn." : "Bản demo cục bộ: lịch hẹn chưa được gửi tới chi nhánh.")") }.transition(.scale(scale: 0.9).combined(with: .opacity))
                     BookingRow(booking: booked)
                 } else {
                     StepIndicator(step: step) { if $0 < step { step = $0 } }
@@ -33,6 +33,8 @@ struct BookingFlowView: View {
             }.padding()
         }
         .background(IVColor.background)
+        // Open on the first day that still has a slot, not on a fully booked today.
+        .onChange(of: branch, initial: true) { if slots.isEmpty, let open = days.first(where: { date in branch.map { !BookingScheduler.slots(on: date, at: $0).isEmpty } ?? false }) { day = open } }
         .navigationTitle("Đặt lịch dịch vụ").navigationBarTitleDisplayMode(.inline)
         .safeAreaInset(edge: .bottom) {
             Group {
@@ -120,7 +122,7 @@ struct BookingFlowView: View {
                 if let vehicle = store.selectedVehicle { LabeledContent("Xe", value: "\(vehicle.manufacturer) \(vehicle.model) · \(vehicle.plateNumber)") }
                 if let package { LabeledContent("Gói", value: package.title) }
                 if let branch { LabeledContent("Chi nhánh", value: branch.name) }
-                if let slot { LabeledContent("Thời gian", value: slot.formatted(Date.FormatStyle(date: .complete, time: .shortened, locale: .vi))) }
+                if let slot { LabeledContent("Thời gian", value: slot.bookingTimeText) }
                 Divider()
                 if let package { LabeledContent("Giá tham khảo") { Text(package.priceVND.formatted(.currency(code: "VND"))).font(.iv(.title3, .bold)) } }
             }.ivSurface()
@@ -185,5 +187,13 @@ private extension View {
         self.padding(padding)
             .ivBrutal(selected ? IVColor.primary.opacity(0.18) : IVColor.surface, radius: IVRadius.control, shadow: selected ? 4 : 0)
             .animation(.snappy(duration: 0.18), value: selected)
+    }
+}
+
+extension Date {
+    /// "9:00 · Thứ Hai, 30/11/2026": time first, the way people say an appointment.
+    var bookingTimeText: String {
+        let vi = Locale(identifier: "vi_VN")
+        return "\(formatted(Date.FormatStyle(date: .omitted, time: .shortened, locale: vi))) · \(formatted(.dateTime.weekday(.wide).locale(vi))), \(formatted(.dateTime.day(.twoDigits).month(.twoDigits).year().locale(vi)))"
     }
 }

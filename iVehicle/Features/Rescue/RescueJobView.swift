@@ -130,7 +130,8 @@ struct RescueJobView: View {
                 .accessibilityLabel("Bản đồ vị trí \(van.name) và xe của bạn")
             }
             LabeledContent("Xe cứu hộ", value: "\(van.name) · \(van.plateNumber)")
-            if let eta = job.etaMinutes { LabeledContent("Dự kiến tới", value: "khoảng \(eta) phút") }
+            if let eta = job.liveEtaMinutes() { LabeledContent("Dự kiến tới", value: "khoảng \(eta) phút") }
+            else if job.etaMinutes != nil { Text("Vị trí xe cứu hộ đã cũ nên chưa ước tính được giờ tới. Bấm gọi để hỏi kỹ thuật viên.").font(.iv(.footnote)).foregroundStyle(IVColor.muted) }
             if let at = van.locatedAt { LabeledContent("Vị trí cập nhật", value: at.formatted(.relative(presentation: .named).locale(.vi))) } else { Text("Kỹ thuật viên chưa chia sẻ vị trí.").foregroundStyle(IVColor.muted) }
         }
     }

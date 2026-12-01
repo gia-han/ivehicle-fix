@@ -48,6 +48,16 @@ struct DomainTests {
         #expect(try at(22) && at(23, 59) && at(0) && at(5, 59))
         #expect(try !at(6) && !at(12) && !at(21, 59))
     }
+    @Test func etaHiddenWhenVanPositionIsStale() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        func job(locatedAt: Date?) -> RescueJob {
+            var job = RescueJob(vehicleID: UUID(), problem: .flatTire, estimateVND: 450_000, rescueVehicle: .init(name: "Xe kéo", plateNumber: "51C-1", latitude: 10.7, longitude: 106.7, locatedAt: locatedAt))
+            job.etaMinutes = 8; return job
+        }
+        #expect(job(locatedAt: now.addingTimeInterval(-60)).liveEtaMinutes(now: now) == 8)
+        #expect(job(locatedAt: now.addingTimeInterval(-86_400)).liveEtaMinutes(now: now) == nil) // yesterday's position
+        #expect(job(locatedAt: nil).liveEtaMinutes(now: now) == nil)
+    }
     @Test func serviceClassFollowsVehicle() {
         func vehicle(_ type: VehicleType, _ propulsion: PropulsionType = .gasoline, _ segment: CarSegment? = nil) -> Vehicle { Vehicle(ownerID: UUID(), plateNumber: "X", manufacturer: "X", model: "X", modelYear: 2024, vehicleType: type, propulsionType: propulsion, odometer: 0, carSegment: segment) }
         #expect(vehicle(.car).serviceClass == .carAB) // no segment saved yet

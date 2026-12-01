@@ -42,8 +42,8 @@ struct AIAssistantView: View {
             HStack(alignment: .bottom, spacing: 10) {
                 TextField("Hỏi iVehicle AI", text: $question, axis: .vertical).lineLimit(1...5).focused($focused)
                     .padding(.horizontal, 12).padding(.vertical, 10).ivBrutal(radius: IVRadius.control, shadow: 0)
-                Button { send(question) } label: { Image(systemName: "arrow.up").font(.iv(.headline, .bold)).foregroundStyle(IVColor.onAccent).frame(width: 44, height: 44).ivBrutal(IVColor.accent, radius: 22, shadow: 0) }
-                    .disabled(cannotSend).opacity(cannotSend ? 0.45 : 1).accessibilityLabel("Gửi câu hỏi")
+                Button { send(question) } label: { Image(systemName: "arrow.up").font(.iv(.headline, .bold)).foregroundStyle(cannotSend ? IVColor.muted : IVColor.onAccent).frame(width: 44, height: 44).ivBrutal(cannotSend ? IVColor.border : IVColor.accent, radius: 22, shadow: 0) }
+                    .disabled(cannotSend).accessibilityLabel("Gửi câu hỏi")
             }.padding().background(.bar)
         }
         .navigationTitle("iVehicle AI").navigationBarTitleDisplayMode(.inline)

@@ -51,11 +51,11 @@ export const packages: ServicePackage[] = [
 
 // shortcut: temporary branches near each district centre (may be ~3 km off); replace with real addresses
 export const branches: Branch[] = [
-  { id: "q7", name: "iVehicle Quận 7", address: "Quận 7, TP.HCM (vị trí tạm)", openingHour: 8, closingHour: 18, latitude: 10.7340, longitude: 106.7215 },
-  { id: "q10", name: "iVehicle Quận 10", address: "Quận 10, TP.HCM (vị trí tạm)", openingHour: 8, closingHour: 18, latitude: 10.7726, longitude: 106.6680 },
-  { id: "binh-tan", name: "iVehicle Bình Tân", address: "Quận Bình Tân, TP.HCM (vị trí tạm)", openingHour: 8, closingHour: 18, latitude: 10.7652, longitude: 106.6039 },
-  { id: "phu-nhuan", name: "iVehicle Phú Nhuận", address: "Quận Phú Nhuận, TP.HCM (vị trí tạm)", openingHour: 8, closingHour: 18, latitude: 10.7995, longitude: 106.6804 },
-  { id: "thu-duc", name: "iVehicle Thủ Đức", address: "TP. Thủ Đức, TP.HCM (vị trí tạm)", openingHour: 8, closingHour: 18, latitude: 10.8500, longitude: 106.7718 },
+  { id: "q7", name: "iVehicle Quận 7", address: "Quận 7, TP.HCM", openingHour: 8, closingHour: 18, latitude: 10.7340, longitude: 106.7215 },
+  { id: "q10", name: "iVehicle Quận 10", address: "Quận 10, TP.HCM", openingHour: 8, closingHour: 18, latitude: 10.7726, longitude: 106.6680 },
+  { id: "binh-tan", name: "iVehicle Bình Tân", address: "Quận Bình Tân, TP.HCM", openingHour: 8, closingHour: 18, latitude: 10.7652, longitude: 106.6039 },
+  { id: "phu-nhuan", name: "iVehicle Phú Nhuận", address: "Quận Phú Nhuận, TP.HCM", openingHour: 8, closingHour: 18, latitude: 10.7995, longitude: 106.6804 },
+  { id: "thu-duc", name: "iVehicle Thủ Đức", address: "TP. Thủ Đức, TP.HCM", openingHour: 8, closingHour: 18, latitude: 10.8500, longitude: 106.7718 },
 ];
 
 /** Vietnam has no DST, so local time is always UTC+7. */
