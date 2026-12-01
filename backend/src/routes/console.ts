@@ -1,10 +1,12 @@
 // Garage console (/console): dispatch (staff) assigns jobs and runs the fleet; the warehouse keeper runs parts and stock; admins also manage accounts and read the audit log.
 import type { FastifyRequest } from "fastify";
 import { inviteStaff } from "../auth.ts";
+import { STALE_LOCATION_MIN } from "../dutyConfig.ts";
+import { distanceMeters, finalStatuses } from "../rescueFlow.ts";
 import { sendWeb, HttpError, idParams, type GarageRole, type JobRequest, notFound, text, toBooking, toPart, toUser, toVan, toVehicle, uuid, vnd, type Ctx } from "../core.ts";
 
 export function consoleRoutes(ctx: Ctx) {
-  const { authenticate, vehicleFor, requireStaff, logActivity, proposalsFor, moveJob, vanSelect, checkTechnician, lockPart, takeStock, checkLocation, requireWarehouse, requireAdmin, audit, notify, app, db, now } = ctx;
+  const { authenticate, vehicleFor, requireStaff, logActivity, proposalsFor, moveJob, vanSelect, endShift, lockPart, takeStock, checkLocation, requireWarehouse, requireAdmin, audit, notify, app, db, now } = ctx;
 
   app.get("/staff/technicians", { preHandler: authenticate }, async (request) => {
     requireStaff(request.user);
@@ -14,11 +16,43 @@ export function consoleRoutes(ctx: Ctx) {
   app.post("/rescue/requests/:id/assign", { preHandler: authenticate, schema: { params: idParams, body: { type: "object", additionalProperties: false, required: ["technicianId"], properties: { technicianId: uuid, note: { type: "string", maxLength: 500 } } } } },
     async (request: JobRequest<{ technicianId: string; note?: string }>) => {
       requireStaff(request.user);
-      const { rows } = await db.query("select role from users where id = $1", [request.body.technicianId]);
-      if (rows[0]?.role !== "technician") throw new HttpError(422, "Người được giao không phải kỹ thuật viên");
+      const technicianId = request.body.technicianId;
       // Reassigning is allowed until the technician sets off.
-      return moveJob(request.user, request.params.id, "assigned", () => {}, { note: request.body.note, technicianId: request.body.technicianId });
+      return moveJob(request.user, request.params.id, "assigned", () => {}, {
+        note: request.body.note, technicianId,
+        before: async (tx, job) => {
+          // Khoá dòng thợ trong cùng giao dịch: hai điều phối gán hai việc cho cùng một thợ thì người sau phải chờ, rồi thấy thợ đã bận.
+          const tech = (await tx.query("select role, on_duty_since from users where id = $1 for update", [technicianId])).rows[0];
+          if (tech?.role !== "technician") throw new HttpError(422, "Người được giao không phải kỹ thuật viên");
+          if (!tech.on_duty_since) throw new HttpError(409, "Kỹ thuật viên này đang hết ca");
+          const other = (await tx.query("select (select plate_number from vehicles where id = vehicle_id) as plate from rescue_requests where technician_id = $1 and id <> $2 and status <> all($3::text[]) limit 1",
+            [technicianId, job.id, finalStatuses])).rows[0];
+          if (other) throw new HttpError(409, `Kỹ thuật viên này đang có việc khác (${other.plate})`);
+        },
+      });
     });
+
+  /** Thợ có thể nhận việc này: chỉ người đang trong ca, ít việc đang làm trước, rồi gần khách trước. */
+  app.get("/rescue/requests/:id/candidates", { preHandler: authenticate, schema: { params: idParams } }, async (request: FastifyRequest<{ Params: { id: string } }>) => {
+    requireStaff(request.user);
+    const job = (await db.query("select latitude, longitude from rescue_requests where id = $1", [request.params.id])).rows[0];
+    if (!job) throw notFound();
+    const { rows } = await db.query(`select u.id, u.display_name, u.email, u.on_duty_since, rv.id as van_id, rv.name as van_name, rv.plate_number as van_plate, rv.latitude, rv.longitude, rv.located_at,
+        (select count(*)::int from rescue_requests r where r.technician_id = u.id and r.id <> $1 and r.status <> all($2::text[])) as open_jobs
+      from users u left join rescue_vehicles rv on rv.technician_id = u.id where u.role = 'technician' and u.on_duty_since is not null`, [request.params.id, finalStatuses]);
+    const staleBefore = STALE_LOCATION_MIN == null ? null : now().getTime() - STALE_LOCATION_MIN * 60_000;
+    return rows.map((r) => {
+      const located = r.latitude != null && job.latitude != null;
+      return {
+        id: r.id as string, displayName: (r.display_name || r.email) as string, onDutySince: r.on_duty_since, openJobs: r.open_jobs as number,
+        vehicle: r.van_id ? { id: r.van_id, name: r.van_name, plateNumber: r.van_plate } : null,
+        distanceKm: located ? Math.round(distanceMeters(r as { latitude: number; longitude: number }, job as { latitude: number; longitude: number }) / 100) / 10 : null,
+        locatedAt: r.located_at,
+        // null: chưa cấu hình ngưỡng (STALE_LOCATION_MIN) nên không đánh giá được.
+        locationStale: staleBefore == null ? null : r.located_at == null || new Date(r.located_at).getTime() < staleBefore,
+      };
+    }).sort((a, b) => a.openJobs - b.openJobs || (a.distanceKm ?? Infinity) - (b.distanceKm ?? Infinity));
+  });
 
   /** Dispatch reviews the technician's quote: send it to the customer, or return it (work goes back to where it stood). */
   app.post("/rescue/requests/:id/quote/review", { preHandler: authenticate, schema: { params: idParams, body: { type: "object", additionalProperties: false, required: ["approve"], properties: { approve: { type: "boolean" }, note: { type: "string", maxLength: 500 } } } } },
@@ -65,22 +99,13 @@ export function consoleRoutes(ctx: Ctx) {
     return reply.status(201).send(proposal);
   });
 
-  app.post("/rescue-vehicles", { preHandler: authenticate, schema: { body: { type: "object", additionalProperties: false, required: ["name", "plateNumber"], properties: { name: text(100), plateNumber: text(20), technicianId: { ...uuid, type: ["string", "null"] } } } } },
-    async (request: FastifyRequest<{ Body: { name: string; plateNumber: string; technicianId?: string | null } }>, reply) => {
+  app.post("/rescue-vehicles", { preHandler: authenticate, schema: { body: { type: "object", additionalProperties: false, required: ["name", "plateNumber"], properties: { name: text(100), plateNumber: text(20) } } } },
+    async (request: FastifyRequest<{ Body: { name: string; plateNumber: string } }>, reply) => {
       requireStaff(request.user);
-      await checkTechnician(request.body.technicianId);
-      const { rows } = await db.query("insert into rescue_vehicles (name, plate_number, technician_id, created_at) values ($1, $2, $3, $4) returning id",
-        [request.body.name.trim(), request.body.plateNumber.trim().toUpperCase(), request.body.technicianId ?? null, now()]);
+      // Xe mới không có người lái: kỹ thuật viên tự chọn xe khi vào ca (/duty/start).
+      const { rows } = await db.query("insert into rescue_vehicles (name, plate_number, created_at) values ($1, $2, $3) returning id",
+        [request.body.name.trim(), request.body.plateNumber.trim().toUpperCase(), now()]);
       return reply.status(201).send(toVan((await db.query(`${vanSelect} where rv.id = $1`, [rows[0]!.id])).rows[0]!));
-    });
-
-  app.patch("/rescue-vehicles/:id", { preHandler: authenticate, schema: { params: idParams, body: { type: "object", additionalProperties: false, required: ["technicianId"], properties: { technicianId: { ...uuid, type: ["string", "null"] } } } } },
-    async (request: FastifyRequest<{ Params: { id: string }; Body: { technicianId: string | null } }>) => {
-      requireStaff(request.user);
-      await checkTechnician(request.body.technicianId);
-      const { rows } = await db.query("update rescue_vehicles set technician_id = $2, latitude = null, longitude = null, located_at = null where id = $1 returning id", [request.params.id, request.body.technicianId]);
-      if (!rows[0]) throw notFound();
-      return toVan((await db.query(`${vanSelect} where rv.id = $1`, [rows[0].id])).rows[0]!);
     });
 
   app.post("/parts", { preHandler: authenticate, schema: { body: { type: "object", additionalProperties: false, required: ["sku", "name", "unitPriceVnd"], properties: { sku: text(50), name: text(100), unitPriceVnd: vnd } } } },
@@ -142,7 +167,7 @@ export function consoleRoutes(ctx: Ctx) {
       const { rows } = await tx.query("update users set role = 'customer' where id = $1 and role <> 'customer' returning *", [request.params.id]);
       if (!rows[0]) throw notFound();
       await tx.query("delete from sign_in_codes where user_id = $1", [request.params.id]);
-      await tx.query("update rescue_vehicles set technician_id = null where technician_id = $1", [request.params.id]);
+      await endShift(tx, request.params.id, request.user.id);
       await audit(tx, request.user, "account.revoke", rows[0].email ?? "");
       return toUser(rows[0]);
     });

@@ -68,9 +68,12 @@ function actionsFor(j) {
 function mineView() {
   const van = state.vans[0];
   const open = [...state.jobs.values()].filter((j) => !["completed", "cancelled", "unresolved"].includes(j.status) || (j.status === "completed" && j.paymentStatus !== "paid"));
-  return `<div class="card"><h2>${van ? `${esc(van.name)} · ${esc(van.plateNumber)}` : "Chưa được gán xe cứu hộ"}</h2>
+  const d = state.duty;
+  const shift = d?.onDutySince ? `<div class="row"><span class="muted">Trong ca từ ${time(d.onDutySince)}</span><button id="end-duty">Hết ca</button></div>`
+    : `<p class="muted">Bạn đang hết ca. Chọn xe chạy hôm nay để vào ca:</p><div class="row">${d?.freeVehicles.map((v) => `<button data-start-duty="${esc(v.id)}">${esc(v.name)} · ${esc(v.plateNumber)}</button>`).join("") || `<span class="muted">Không còn xe trống.</span>`}</div>`;
+  return `<div class="card"><h2>${van ? `${esc(van.name)} · ${esc(van.plateNumber)}` : "Ca trực"}</h2>${shift}
       ${van ? `<div class="row"><button id="share" aria-pressed="${state.sharing != null}">${state.sharing != null ? "Đang chia sẻ vị trí — tắt" : "Chia sẻ vị trí xe"}</button><span class="muted">${van.latitude != null ? `Lần cuối: ${time(van.locatedAt)}` : ""}</span><button id="sos" class="danger">SOS</button></div>
-      <h3>Phụ tùng trên xe</h3>${state.stock.map((s) => `<div class="muted">${esc(s.part.name)}: ${s.onHand}</div>`).join("") || `<div class="muted">Xe chưa có phụ tùng.</div>`}` : `<p class="muted">Liên hệ điều phối để được gán xe.</p>`}</div>
+      <h3>Phụ tùng trên xe</h3>${state.stock.map((s) => `<div class="muted">${esc(s.part.name)}: ${s.onHand}</div>`).join("") || `<div class="muted">Xe chưa có phụ tùng.</div>`}` : ""}</div>
     ${open.length ? open.map((j) => jobCard(j, actionsFor(j))).join("") : `<div class="card muted">Chưa có việc nào được giao.</div>`}`;
 }
 
@@ -79,10 +82,12 @@ boot({
   key: "field", title: "kỹ thuật viên", roles: ["technician"], devRoles: ["technician"],
   tabs: () => [["mine", "Việc của tôi"]],
   views: { mine: mineView },
-  async load() { [state.vans, state.stock] = await Promise.all([api("GET", "/rescue-vehicles"), api("GET", "/stock")]); },
+  async load() { [state.vans, state.stock, state.duty] = await Promise.all([api("GET", "/rescue-vehicles"), api("GET", "/stock"), api("GET", "/duty")]); },
   onSignOut: stopSharing,
   onClick(t) {
     if (t.id === "share") toggleSharing();
+    if (t.dataset.startDuty) act(async () => { await api("POST", "/duty/start", { vehicleId: t.dataset.startDuty }); await page.load(); }, "Đã vào ca");
+    if (t.id === "end-duty" && confirm("Hết ca? Điều phối sẽ không giao việc mới cho bạn.")) act(async () => { stopSharing(); await api("POST", "/duty/end"); await page.load(); }, "Đã hết ca");
     if (t.id === "sos" && confirm("Gửi SOS kèm vị trí cho điều phối?")) act(async () => api("POST", "/rescue-vehicles/mine/sos", await here()), "Đã gửi SOS cho điều phối");
     if (t.dataset.return) {
       const f = t.closest("form"), v = Object.fromEntries(new FormData(f));

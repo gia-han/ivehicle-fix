@@ -1,4 +1,5 @@
 // The rescue job state machine and the small calculations around it (distance, arrival radius, ETA, quote totals). Pure: no database.
+import { TECH_ACCEPT_TIMEOUT_MIN } from "./dutyConfig.ts";
 
 export const jobStatuses = ["requested", "assigned", "en_route", "on_site", "quote_review", "quote_sent", "in_progress", "awaiting_acceptance", "completed", "unresolved", "cancelled"] as const;
 export type JobStatus = (typeof jobStatuses)[number];
@@ -35,7 +36,7 @@ export function distanceMeters(a: { latitude: number; longitude: number }, b: { 
 /** "Đã đến" without a reason only within this radius of the scene. */
 export const ARRIVAL_RADIUS_M = 100;
 /** A technician who does not accept an assigned job within this time loses it back to the dispatch queue. */
-export const ACCEPT_TIMEOUT_MS = 5 * 60_000;
+export const ACCEPT_TIMEOUT_MS = TECH_ACCEPT_TIMEOUT_MIN * 60_000;
 // shortcut: straight-line distance at a city average speed, no traffic; switch to a routing API if ETAs prove too optimistic.
 const CITY_SPEED_KMH = 25, ROAD_FACTOR = 1.3;
 export function etaMinutes(van: { latitude: number; longitude: number }, scene: { latitude: number; longitude: number }): number {

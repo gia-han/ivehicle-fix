@@ -1,4 +1,5 @@
 // Technician app and screen (/field): accept or decline, travel, arrive, diagnose, quote, work with parts from the van, hand over, record payment; van position and SOS.
+import { randomUUID } from "node:crypto";
 import type { FastifyRequest } from "fastify";
 import { sendWeb, HttpError, idParams, type Coordinates, type JobRequest, toVan, text, uuid, vnd, type Ctx, type User } from "../core.ts";
 import type { Queryable, Row } from "../db.ts";
@@ -10,7 +11,7 @@ const at = (b: { latitude?: number; longitude?: number } | undefined): Coordinat
 export const diagnosisCategories = ["battery", "tire", "fuel", "engine", "electrical", "lockout", "accident", "other"] as const;
 
 export function fieldRoutes(ctx: Ctx) {
-  const { authenticate, logActivity, jobChanged, changeJob, moveJob, assignedTechnician, coordinates, requireTechnician, requireStaff, requireAdmin, alertDispatch, audit, lockPart, takeStock, app, db, now } = ctx;
+  const { authenticate, logActivity, jobChanged, changeJob, moveJob, assignedTechnician, coordinates, requireTechnician, requireStaff, requireAdmin, alertDispatch, raiseAlert, audit, lockPart, takeStock, app, db, now } = ctx;
   const plate = (job: Row) => job.plate_number as string;
   const vanOf = async (tx: Queryable, user: User) => {
     const van = (await tx.query("select id from rescue_vehicles where technician_id = $1", [user.id])).rows[0];
@@ -44,7 +45,8 @@ export function fieldRoutes(ctx: Ctx) {
         [user.id, job?.id ?? null, request.body?.latitude ?? null, request.body?.longitude ?? null, request.body?.note ?? "", now()]);
       if (request.body?.latitude != null && request.body.longitude != null)
         await db.query("update rescue_vehicles set latitude = $2, longitude = $3, located_at = $4 where technician_id = $1", [user.id, request.body.latitude, request.body.longitude, now()]);
-      alertDispatch(user, "sos", `SOS từ ${user.displayName || user.email || "kỹ thuật viên"}${request.body?.note ? `: ${request.body.note}` : ""}`);
+      // SOS gửi ngay, không chờ mốc thời gian nào.
+      await raiseAlert({ key: `sos:${rows[0]!.id}`, kind: "sos", sosId: rows[0]!.id, jobId: job?.id, actor: user, text: `SOS từ ${user.displayName || user.email || "kỹ thuật viên"}${request.body?.note ? `: ${request.body.note}` : ""}` });
       return reply.status(201).send({ id: rows[0]!.id, createdAt: rows[0]!.created_at });
     });
 
@@ -59,6 +61,7 @@ export function fieldRoutes(ctx: Ctx) {
       requireStaff(request.user);
       const { rows } = await db.query("update sos_alerts set resolved_by = $2, resolved_at = $3 where id = $1 and resolved_at is null returning id", [request.params.id, request.user.id, now()]);
       if (!rows[0]) throw new HttpError(404, "Không có cảnh báo SOS đang mở này");
+      await db.query("update dispatch_alerts set handled_at = $2, handled_by = $3 where sos_id = $1 and handled_at is null", [request.params.id, now(), request.user.id]);
       await audit(db, request.user, "sos.resolve", request.params.id, request.body?.note ?? "");
       return reply.status(204).send();
     });
@@ -79,12 +82,11 @@ export function fieldRoutes(ctx: Ctx) {
       const job = await moveJob(user, request.params.id, "requested", assignedTechnician(user), {
         note: `Kỹ thuật viên từ chối: ${request.body.reason}`, technicianId: null, at: at(request.body), quiet: true, before: async (_tx, job) => { plateNumber = plate(job); },
       });
-      alertDispatch(user, "dispatch", `${plateNumber}: kỹ thuật viên từ chối, cần điều phối lại`);
+      await raiseAlert({ key: `declined:${randomUUID()}`, kind: "declined", jobId: request.params.id, actor: user, text: `${plateNumber}: kỹ thuật viên từ chối, cần điều phối lại` });
       return job;
     });
 
   /** Assigned jobs nobody accepted within ACCEPT_TIMEOUT_MS go back to the queue. Runs every 30 s; returns how many it moved. */
-  const system: User = { id: "00000000-0000-0000-0000-000000000000", email: null, displayName: "Hệ thống", role: "admin", phone: "" };
   async function expireOffers() {
     const cutoff = new Date(now().getTime() - ACCEPT_TIMEOUT_MS);
     const stale = (await db.query("select id, (select plate_number from vehicles where id = vehicle_id) as plate from rescue_requests where status = 'assigned' and updated_at < $1", [cutoff])).rows;
@@ -100,7 +102,7 @@ export function fieldRoutes(ctx: Ctx) {
       if (!changed) continue;
       moved++;
       jobChanged.emit("job", job.id);
-      alertDispatch(system, "dispatch", `${job.plate}: quá hạn nhận việc, cần điều phối lại`);
+      await raiseAlert({ key: `accept_timeout:${randomUUID()}`, kind: "accept_timeout", jobId: job.id, text: `${job.plate}: quá ${ACCEPT_TIMEOUT_MS / 60_000} phút kỹ thuật viên không nhận, cần điều phối lại` });
     }
     return moved;
   }

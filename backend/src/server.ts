@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { gemini } from "./ai.ts";
 import { apns } from "./push.ts";
+import { webPushSender } from "./webPush.ts";
 import { buildApp } from "./app.ts";
 import { connect, migrate } from "./db.ts";
 
@@ -24,6 +25,10 @@ const app = buildApp({
   // Push needs all three; the key file stays on the server (never in the app or in git).
   push: process.env.APNS_KEY_FILE && process.env.APNS_KEY_ID && process.env.APNS_TEAM_ID
     ? apns({ keyPem: await readFile(process.env.APNS_KEY_FILE, "utf8"), keyId: process.env.APNS_KEY_ID, teamId: process.env.APNS_TEAM_ID, topic: env("APPLE_BUNDLE_ID", "com.ivehicle.customer") })
+    : undefined,
+  // Web Push tới console: tạo khoá một lần bằng `npx web-push generate-vapid-keys`; khoá riêng chỉ nằm trong .env của máy chủ.
+  webPush: process.env.VAPID_PUBLIC_KEY && process.env.VAPID_PRIVATE_KEY && process.env.VAPID_SUBJECT
+    ? { publicKey: process.env.VAPID_PUBLIC_KEY, send: webPushSender({ publicKey: process.env.VAPID_PUBLIC_KEY, privateKey: process.env.VAPID_PRIVATE_KEY, subject: process.env.VAPID_SUBJECT }) }
     : undefined,
   logger: true,
 });

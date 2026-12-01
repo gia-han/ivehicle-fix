@@ -7,7 +7,7 @@ import { branches, isAfterHours, isBookableSlot, nearestBranch, needsTowing, pac
 import { HttpError, idParams, isStaff, type JobRequest, notFound, rescueBody, text, toBooking, toMaintenance, toVehicle, type User, uuid, vnd, type Ctx } from "../core.ts";
 
 export function customerRoutes(ctx: Ctx) {
-  const { authenticate, vehicleFor, logActivity, proposalsFor, jobRow, jobJSON, jobChanged, notify, moveJob, audit, app, options, db, now } = ctx;
+  const { authenticate, vehicleFor, logActivity, proposalsFor, jobRow, jobJSON, jobChanged, notify, moveJob, audit, raiseAlert, app, options, db, now } = ctx;
 
   // --- vehicles ---
   const vehicleFields = {
@@ -182,13 +182,16 @@ export function customerRoutes(ctx: Ctx) {
       if (vehicle.owner_id !== request.user.id) throw notFound();
       const q = quote(vehicle, b);
       const { rows } = await tx.query(
-        "insert into rescue_requests (vehicle_id, problem, latitude, longitude, branch_id, distance_m, after_hours, estimate_vnd, created_at) values ($1, $2, $3, $4, $5, $6, $7, $8, $9) returning id, status, created_at",
+        "insert into rescue_requests (vehicle_id, problem, latitude, longitude, branch_id, distance_m, after_hours, estimate_vnd, created_at, updated_at) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9) returning id, status, created_at",
         [vehicle.id, b.problem, b.latitude ?? null, b.longitude ?? null, q.branch?.id ?? null, Math.round(q.distanceKm * 1000), q.afterHours, q.estimateVnd, now()]);
       await tx.query("insert into rescue_events (job_id, status, actor_id, occurred_at) values ($1, 'requested', $2, $3)", [rows[0]!.id, request.user.id, now()]);
       await logActivity(tx, vehicle.id, "rescue", "Yêu cầu cứu hộ", q.branch ? `${rescueProblemTitle[b.problem]} · kéo về ${q.branch.name}` : rescueProblemTitle[b.problem]);
       return jobJSON(await jobRow(request.user, rows[0]!.id, tx), request.user, tx);
     });
     jobChanged.emit("job", created.id);
+    // Không có kỹ thuật viên nào trong ca: báo người trực ngay, không chờ đủ mốc "chưa được gán". Khách không thấy gì khác.
+    const onShift = (await db.query("select 1 from users where role = 'technician' and on_duty_since is not null limit 1")).rows.length;
+    if (!onShift) await raiseAlert({ key: `no_technician:${created.id}`, kind: "no_technician", jobId: created.id, text: `${created.vehicle.plateNumber}: có yêu cầu cứu hộ mới nhưng không có kỹ thuật viên nào trong ca` });
     return reply.status(201).send(created);
   });
 

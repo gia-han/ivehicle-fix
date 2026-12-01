@@ -15,15 +15,18 @@ export let app: ReturnType<typeof buildApp>;
 export let applePrivateKey: CryptoKey;
 /** Every push the app tried to send; tokens starting with "dead" are reported gone by the fake APNs. */
 export const pushes: { device: PushDevice; message: PushMessage }[] = [];
+/** Every Web Push to a console; endpoints containing "dead" are reported gone. */
+export const webPushes: { endpoint: string; message: PushMessage }[] = [];
+const fakeWebPush = async (sub: { endpoint: string }, message: PushMessage) => { webPushes.push({ endpoint: sub.endpoint, message }); return sub.endpoint.includes("dead") ? "gone" as const : "sent" as const; };
 const fakePush = async (device: PushDevice, message: PushMessage) => { pushes.push({ device, message }); return device.token.startsWith("dead") ? "gone" as const : "sent" as const; };
 
 before(async () => {
-  db = await connect("pglite:memory");
+  db = await connect(process.env.TEST_DATABASE_URL ?? "pglite:memory"); // TEST_DATABASE_URL: a fresh, empty Postgres, to test races with real row locks
   await migrate(db);
   await migrate(db); // idempotent
   const { publicKey, privateKey } = await generateKeyPair("RS256");
   applePrivateKey = privateKey;
-  app = buildApp({ db, sessionSecret, appleBundleId: "com.ivehicle.customer", allowDevLogin: true, appleKeys: async () => publicKey, now: () => now, push: fakePush });
+  app = buildApp({ db, sessionSecret, appleBundleId: "com.ivehicle.customer", allowDevLogin: true, appleKeys: async () => publicKey, now: () => now, push: fakePush, webPush: { publicKey: "test-vapid-public-key", send: fakeWebPush }, escalateToAdminAfterMin: 10 });
 });
 after(async () => { await app.close(); await db.close(); });
 
@@ -34,13 +37,15 @@ export async function call(method: string, url: string, token?: string, payload?
 export async function login(email: string, role?: "staff" | "warehouse" | "technician" | "admin") { return (await call("POST", "/auth/dev", undefined, { email, role })).body.token as string; }
 export const city = { plateNumber: "51a-123.45", manufacturer: "Honda", model: "City RS", modelYear: 2022, vehicleType: "car", propulsionType: "gasoline", carSegment: "ab", odometer: 28_450 };
 
-/** A customer with a car, a technician driving a van, a warehouse keeper, and a battery job already assigned to the technician. `tag` keeps emails and plates unique. */
+/** A customer with a car, a technician on shift driving a van, dispatch on shift, a warehouse keeper, and a battery job already assigned to the technician. `tag` keeps emails and plates unique. */
 export async function fieldScene(tag: string) {
   const owner = await login(`${tag}-owner@example.com`), dispatch = await login(`${tag}-dispatch@example.com`, "staff"), tech = await login(`${tag}-tech@example.com`, "technician");
   const keeper = await login(`${tag}-keeper@example.com`, "warehouse");
   const techId = (await call("GET", "/me", tech)).body.id as string;
   const car = (await call("POST", "/vehicles", owner, city)).body.id as string;
-  const van = (await call("POST", "/rescue-vehicles", dispatch, { name: `Xe kéo ${tag}`, plateNumber: `51C-${tag}`, technicianId: techId })).body;
+  const van = (await call("POST", "/rescue-vehicles", dispatch, { name: `Xe kéo ${tag}`, plateNumber: `51C-${tag}` })).body;
+  await call("POST", "/duty/start", tech, { vehicleId: van.id });
+  await call("POST", "/duty/start", dispatch, {});
   const job = (await call("POST", "/rescue/requests", owner, { vehicleId: car, problem: "battery", latitude: 10.77, longitude: 106.69 })).body;
   await call("POST", `/rescue/requests/${job.id}/assign`, dispatch, { technicianId: techId });
   return { owner, dispatch, tech, keeper, techId, car, van, job };

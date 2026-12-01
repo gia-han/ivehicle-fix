@@ -24,7 +24,7 @@ const LATE_MINUTES = 15; // a request waiting longer than this for dispatch is f
 const reasons = { receive: "Nhập kho", transfer: "Chuyển kho", writeOff: "Xuất hủy", consume: "Dùng cho việc", return: "Hoàn về xe" };
 const actions = { "account.invite": "Cấp quyền và mã đăng nhập", "account.revoke": "Thu hồi quyền", "job.cancel": "Hủy việc cứu hộ", "stock.writeOff": "Xuất hủy phụ tùng", "booking.cancel": "Hủy lịch hẹn",
   "quote.approve_on_behalf": "Duyệt báo giá thay khách", "quote.reject_on_behalf": "Từ chối báo giá thay khách", "acceptance.accept_on_behalf": "Nghiệm thu thay khách",
-  "acceptance.reject_on_behalf": "Báo chưa ổn thay khách", "payment.confirm": "Đối soát khoản thu", "sos.resolve": "Đóng cảnh báo SOS" };
+  "acceptance.reject_on_behalf": "Báo chưa ổn thay khách", "payment.confirm": "Đối soát khoản thu", "sos.resolve": "Đóng cảnh báo SOS", "duty.forceEnd": "Buộc kết thúc ca" };
 const methods = { cash: "Tiền mặt", transfer: "Chuyển khoản" };
 const bookingStatus = { requested: ["Chờ xác nhận", "s-requested"], confirmed: ["Đã xác nhận", "s-assigned"], completed: ["Hoàn tất", "s-completed"], cancelled: ["Đã hủy", ""] };
 const decisions = { pending: ["Chờ khách duyệt", "s-requested"], approved: ["Khách đã duyệt", "s-completed"], declined: ["Khách từ chối", ""] };
@@ -34,7 +34,7 @@ const vehicleTypes = { car: "Ô tô", motorcycle: "Xe máy", electric: "Xe máy 
 const OPEN = ["requested", "assigned", "en_route", "on_site", "quote_review", "quote_sent", "in_progress", "awaiting_acceptance"];
 const ACTIVE = ["assigned", "en_route", "on_site", "quote_review", "quote_sent", "in_progress"]; // the technician is busy with it
 const NEEDS_DISPATCH = ["requested", "quote_review"]; // waiting on dispatch: sorted first in the queue
-Object.assign(state, { sos: [], bookings: [], bookingFilter: "todo", bookingBranch: "", vehicleQuery: "", vehicleResults: [], vehicle: null, vdetail: null, vtab: "quotes", quoteLines: 1, draft: {}, techs: [], parts: [], movements: [], users: [], audit: [], invite: null, inviting: false, queue: "open", selected: null, pickTech: null, stockQuery: "", ledger: "all", moveKind: "transfer", prefill: null });
+Object.assign(state, { sos: [], bookings: [], bookingFilter: "todo", bookingBranch: "", vehicleQuery: "", vehicleResults: [], vehicle: null, vdetail: null, vtab: "quotes", quoteLines: 1, draft: {}, techs: [], parts: [], movements: [], users: [], audit: [], invite: null, inviting: false, queue: "open", selected: null, pickTech: null, duty: null, pushOn: false, candidates: {}, stockQuery: "", ledger: "all", moveKind: "transfer", prefill: null });
 
 const role = () => state.me?.role;
 const dispatches = () => ["staff", "admin"].includes(role()), keepsStock = () => ["warehouse", "admin"].includes(role());
@@ -70,7 +70,7 @@ function dispatchView() {
   const job = state.jobs.get(state.selected);
   const tab = (k, label, n) => `<button data-queue="${k}" aria-pressed="${state.queue === k}">${label}${n != null ? ` · ${n}` : ""}</button>`;
   const late = lists.waiting.filter((j) => minutes(j.createdAt) > LATE_MINUTES).length;
-  return `${sosBanner()}<div class="board">
+  return `${dutyBar(lists.waiting.length)}${sosBanner()}<div class="board">
     <section class="panel" aria-label="Hàng đợi yêu cầu">
       <div class="ph"><h2>Hàng đợi</h2>${late ? `<span class="end pill s-requested">${late} chờ quá ${LATE_MINUTES} phút</span>` : ""}</div>
       <div class="bar"><div class="seg">${tab("open", "Đang mở", lists.open.length)}${tab("waiting", "Chờ giao", lists.waiting.length)}${tab("closed", "Đã đóng")}</div></div>
@@ -84,6 +84,52 @@ function dispatchView() {
     </section>
     <section class="panel" aria-label="Chi tiết việc">${job ? jobPanel(job) : `<div class="ph"><h2>Chi tiết việc</h2></div>${empty("Chọn một việc", "Bấm vào việc trong hàng đợi hoặc trên bản đồ.")}`}</section>
   </div>`;
+}
+
+/** Ca của điều phối đang xem, và cảnh báo khi không có kỹ thuật viên nào trong ca. */
+function dutyBar(waiting) {
+  const d = state.duty;
+  if (!d) return "";
+  const me = d.me.onDutySince
+    ? `<span>Bạn đang trong ca từ ${time(d.me.onDutySince)}</span><button class="small" data-duty="end">Hết ca</button>`
+    : `<span class="muted">Bạn đang hết ca, sẽ không nhận thông báo đẩy</span><button class="small primary" data-duty="start">Vào ca</button>`;
+  const push = state.pushOn ? `<span class="muted">Đã bật thông báo trên máy này</span>` : `<button class="small" id="push-on">Bật thông báo trên máy này</button>`;
+  const none = d.techniciansOnDuty === 0 ? `<section class="panel sos" role="alert"><div class="ph"><h2>Không có kỹ thuật viên nào trong ca</h2></div>
+    <p class="pb">${waiting ? `${waiting} yêu cầu đang chờ nhưng chưa giao được cho ai. ` : ""}${d.hotline ? `Gọi hotline trực <b><a href="tel:${esc(d.hotline)}">${esc(d.hotline)}</a></b> để điều thợ.` : "Chưa cấu hình hotline trực."}</p></section>` : "";
+  return `<div class="bar duty">${me}${push}<span class="end muted">${d.techniciansOnDuty} KTV · ${d.dispatchersOnDuty} điều phối trong ca</span></div>${none}`;
+}
+
+/** Đăng ký Web Push cho trình duyệt này: cảnh báo tới cả khi đã đóng tab. Trên iPhone phải thêm console ra Màn hình chính trước. */
+async function enablePush() {
+  if (!("serviceWorker" in navigator) || !("PushManager" in window)) throw new Error("Trình duyệt này không nhận được thông báo đẩy. Trên iPhone: Chia sẻ → Thêm vào Màn hình chính, rồi mở console từ biểu tượng đó.");
+  const { publicKey } = await get("/staff/push/key");
+  if (!publicKey) throw new Error("Máy chủ chưa cấu hình thông báo đẩy (khoá VAPID).");
+  const reg = await navigator.serviceWorker.register("/console-sw.js");
+  if (await Notification.requestPermission() !== "granted") throw new Error("Bạn chưa cho phép thông báo. Mở cài đặt trang web để bật lại.");
+  const key = Uint8Array.from(atob(publicKey.replace(/-/g, "+").replace(/_/g, "/")), (ch) => ch.charCodeAt(0));
+  const sub = (await reg.pushManager.getSubscription()) ?? await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+  const { endpoint, keys } = sub.toJSON();
+  await api("POST", "/staff/push/subscriptions", { endpoint, keys: { p256dh: keys.p256dh, auth: keys.auth } });
+  state.pushOn = true;
+}
+/** Máy này đã đăng ký từ trước: gửi lại cho máy chủ (có thể người khác vừa đăng nhập trên cùng trình duyệt). */
+async function syncPush() {
+  const sub = await navigator.serviceWorker?.getRegistration("/console-sw.js").then((r) => r?.pushManager.getSubscription()).catch(() => null);
+  if (!sub || Notification.permission !== "granted") return;
+  const { endpoint, keys } = sub.toJSON();
+  await api("POST", "/staff/push/subscriptions", { endpoint, keys: { p256dh: keys.p256dh, auth: keys.auth } }).then(() => { state.pushOn = true; }, () => {});
+}
+/** Tiếng báo ngắn khi có cảnh báo trên console đang mở. */
+function chime() { try { const a = new AudioContext(), o = a.createOscillator(), g = a.createGain(); o.frequency.value = 880; g.gain.value = 0.15; o.connect(g).connect(a.destination); o.start(); o.stop(a.currentTime + 0.35); } catch {} }
+
+/** Thợ có thể nhận việc (máy chủ lọc người trong ca và sắp ít việc trước, gần trước); tải khi cần rồi vẽ lại. */
+function candidatesFor(j) {
+  const list = state.candidates[j.id];
+  if (list === undefined) {
+    state.candidates[j.id] = null; // đang tải
+    get(`/rescue/requests/${j.id}/candidates`).then((c) => { state.candidates[j.id] = c; }, () => { state.candidates[j.id] = []; }).finally(renderLive);
+  }
+  return list ?? null;
 }
 
 function sosBanner() {
@@ -142,7 +188,7 @@ function mapSvg(selected) {
 
 function jobPanel(j) {
   const assignable = dispatches() && ["requested", "assigned"].includes(j.status);
-  const v = j.rescueVehicle, busy = busyTechs();
+  const v = j.rescueVehicle, techs = assignable ? candidatesFor(j) : null;
   return `<div class="ph"><h2>Chi tiết việc</h2><span class="end">${pill(j.status)}</span></div>
   <div class="scroll pb" id="job-detail" data-scroll data-job="${esc(j.id)}">
     <p class="title">${esc(problems[j.problem] ?? j.problem)}</p>
@@ -157,7 +203,7 @@ function jobPanel(j) {
       ${j.diagnosis ? `<dt>Chẩn đoán</dt><dd>${esc(diagnosisCategories[j.diagnosis.category] ?? j.diagnosis.category)} · ${esc(resolutions[j.diagnosis.resolution] ?? "")}<span class="sub">${esc(j.diagnosis.note)}${j.diagnosis.plateConfirmed === false ? " · biển số không khớp" : ""}${j.diagnosis.safetyNote ? ` · An toàn: ${esc(j.diagnosis.safetyNote)}` : ""}</span></dd>` : ""}
     </dl>
     ${quoteSection(j)}${paymentSection(j)}
-    ${assignable ? `<h3>Xe gần nhất</h3>${nearestVans(j, busy)}` : ""}
+    ${assignable ? `<h3>Kỹ thuật viên trong ca</h3>${candidateList(j, techs)}` : ""}
     ${j.parts.length ? `<h3>Phụ tùng đã dùng</h3><dl class="facts">${j.parts.map((p) => `<dt>${esc(p.name)} × ${p.quantity}</dt><dd>${vnd(p.totalVnd)}</dd>`).join("")}<dt><b>Cộng</b></dt><dd><b>${vnd(j.partsTotalVnd)}</b></dd></dl>` : ""}
     ${j.photos.length ? `<h3>Ảnh hiện trường</h3><div class="photos">${j.photos.map((p) => `<img alt="${p.stage === "before" ? "Hiện trạng" : p.stage === "after" ? "Sau xử lý" : "Ảnh hiện trường"} lúc ${time(p.createdAt)}" title="${p.stage === "before" ? "Hiện trạng" : p.stage === "after" ? "Sau xử lý" : "Hiện trường"}" data-photo="${esc(p.id)}">`).join("")}</div>` : ""}
     <h3>Dòng thời gian</h3>
@@ -165,7 +211,7 @@ function jobPanel(j) {
   </div>
   ${dispatches() && OPEN.includes(j.status) ? `<div class="actions">
     ${assignable ? `<form data-assign="${esc(j.id)}">
-      <select name="technicianId" required aria-label="Giao cho kỹ thuật viên">${options(state.techs.map((t) => [t.id, `${t.displayName || t.email}${busy.has(t.id) && busy.get(t.id).id !== j.id ? " · đang có việc" : ""}`]), state.pickTech ?? j.technician?.id, "Chọn kỹ thuật viên")}</select>
+      <select name="technicianId" required aria-label="Giao cho kỹ thuật viên">${options((techs ?? []).filter((t) => !t.openJobs).map((t) => [t.id, t.displayName]), state.pickTech ?? j.technician?.id, techs?.length ? "Chọn kỹ thuật viên" : "Không có ai trong ca")}</select>
       <input name="note" maxlength="500" placeholder="Ghi chú cho kỹ thuật viên (không bắt buộc)">
       <button class="primary">${j.status === "assigned" ? "Giao lại và báo kỹ thuật viên" : "Giao việc và báo kỹ thuật viên"}</button>
     </form>` : ""}
@@ -193,37 +239,34 @@ function paymentSection(j) {
       <dd>${vnd(p.amountVnd)} ${p.confirmedAt ? `<span class="pill s-completed">Đã đối soát</span>` : role() === "admin" ? `<button class="small" data-confirm-pay="${esc(p.id)}|${esc(j.id)}">Đối soát</button>` : `<span class="pill">Chờ đối soát</span>`}</dd>`).join("")}</dl>`;
 }
 
-function nearestVans(j, busy) {
-  if (!state.vans.length) return `<p class="muted">Chưa có xe cứu hộ. Thêm xe ở mục Đội xe.</p>`;
-  const rows = state.vans.map((v) => ({ v, d: j.latitude != null && v.latitude != null ? km(j.latitude, j.longitude, v.latitude, v.longitude) : null }))
-    .sort((a, b) => (a.d ?? Infinity) - (b.d ?? Infinity));
+function candidateList(j, techs) {
+  if (techs === null) return `<p class="muted">Đang tải…</p>`;
+  if (!techs.length) return `<p class="muted">Không có kỹ thuật viên nào trong ca.${state.duty?.hotline ? ` Gọi hotline trực ${esc(state.duty.hotline)}.` : ""}</p>`;
   const chosen = state.pickTech ?? j.technician?.id;
-  return `<div class="vans">${rows.map(({ v, d }) => {
-    const job = busy.get(v.technicianId), free = v.technicianId && (!job || job.id === j.id);
-    return `<button type="button" class="van-row ${v.technicianId && v.technicianId === chosen ? "on" : ""}" data-van-pick="${esc(v.technicianId ?? "")}" ${v.technicianId ? "" : "disabled"}>
-      <span><b>${esc(v.name)}</b><span class="sub">${esc(v.technicianName ?? "Chưa có kỹ thuật viên")} · ${esc(v.plateNumber)}</span></span>
-      <span class="pill ${free ? "p-free" : "p-busy"}">${!v.technicianId ? "Không người lái" : free ? "Rảnh" : "Đang có việc"}</span>
-      <span class="d">${d != null ? `${d.toFixed(1)} km` : "—"}</span></button>`;
-  }).join("")}</div>${j.latitude == null ? `<p class="muted">Khách không chia sẻ vị trí nên không tính được khoảng cách.</p>` : ""}`;
+  return `<div class="vans">${techs.map((t) => {
+    const free = !t.openJobs, where = t.distanceKm != null ? `${t.distanceKm} km` : "chưa có vị trí";
+    return `<button type="button" class="van-row ${t.id === chosen ? "on" : ""}" data-van-pick="${esc(t.id)}" ${free ? "" : "disabled"}>
+      <span><b>${esc(t.displayName)}</b><span class="sub">${esc(t.vehicle?.name ?? "Chưa chọn xe")} · ${esc(where)}${t.locationStale ? " · vị trí không cập nhật" : ""}</span></span>
+      <span class="pill ${free ? "p-free" : "p-busy"}">${free ? "Rảnh" : "Đang có việc"}</span></button>`;
+  }).join("")}</div>`;
 }
 
 function fleetView() {
   const busy = busyTechs();
   return `<div class="cols">
     <section class="panel"><div class="ph"><h2>Đội xe cứu hộ</h2><span class="count">${state.vans.length}</span></div>
-      ${state.vans.length ? `<div class="table-wrap"><table><thead><tr><th>Xe</th><th>Kỹ thuật viên lái</th><th>Vị trí gần nhất</th><th>Việc hiện tại</th></tr></thead><tbody>
+      ${state.vans.length ? `<div class="table-wrap"><table><thead><tr><th>Xe</th><th>Đang lái trong ca</th><th>Vị trí gần nhất</th><th>Việc hiện tại</th></tr></thead><tbody>
         ${state.vans.map((v) => { const job = busy.get(v.technicianId); return `<tr>
           <td><b>${esc(v.name)}</b><span class="sub">${esc(v.plateNumber)}</span></td>
-          <td><form data-van="${esc(v.id)}"><select name="technicianId" aria-label="Kỹ thuật viên lái ${esc(v.name)}">${options(state.techs.map((t) => [t.id, t.displayName || t.email]), v.technicianId, "Chưa giao")}</select><button class="small">Lưu</button></form></td>
+          <td>${v.technicianId ? `${esc(v.technicianName || "Kỹ thuật viên")}${role() === "admin" ? ` <button class="small" data-end-duty="${esc(v.technicianId)}">Kết thúc ca</button>` : ""}` : `<span class="muted">Trống</span>`}</td>
           <td>${v.latitude != null ? `${mapLink(v.latitude, v.longitude, ago(v.locatedAt))}` : `<span class="muted">Chưa báo vị trí</span>`}</td>
           <td>${job ? `${pill(job.status)}<span class="sub">${esc(job.vehicle.plateNumber)}</span>` : v.technicianId ? `<span class="pill p-free">Rảnh</span>` : `<span class="muted">—</span>`}</td></tr>`; }).join("")}
-      </tbody></table></div>` : empty("Chưa có xe cứu hộ", "Thêm xe ở khung bên cạnh, rồi giao một kỹ thuật viên lái.")}
+      </tbody></table></div>` : empty("Chưa có xe cứu hộ", "Thêm xe ở khung bên cạnh. Kỹ thuật viên chọn xe khi vào ca.")}
     </section>
     <section class="panel"><div class="ph"><h2>Thêm xe</h2></div>
       <form id="van-form" class="form pb">
         <label>Tên xe<input name="name" required maxlength="100" placeholder="Ví dụ: Xe kéo 02"></label>
         <label>Biển số<input name="plateNumber" required maxlength="20" placeholder="Ví dụ: 51C-123.45"></label>
-        <label>Kỹ thuật viên lái<select name="technicianId">${options(state.techs.map((t) => [t.id, t.displayName || t.email]), null, "Để sau")}</select></label>
         <button class="primary">Thêm xe</button>
       </form>
     </section>
@@ -407,7 +450,8 @@ const garageRoles = { staff: "Điều phối", warehouse: "Thủ kho", technicia
 const permissions = [
   ["Xem hàng đợi và giao việc cứu hộ", "yes", "no", "Việc được giao", "yes"],
   ["Hủy việc cứu hộ", "yes", "no", "no", "yes"],
-  ["Quản lý đội xe", "yes", "Xem", "Xe của mình", "yes"],
+  ["Quản lý đội xe", "yes", "Xem", "Chọn xe khi vào ca", "yes"],
+  ["Vào ca / hết ca", "yes", "no", "yes", "Vào ca; buộc kết thúc ca người khác"],
   ["Lịch hẹn: xác nhận, hoàn tất, hủy", "yes", "no", "no", "yes"],
   ["Hồ sơ xe khách, báo giá, ghi bảo dưỡng", "yes", "no", "no", "yes"],
   ["Xem tồn kho", "Xem", "yes", "Xe của mình", "yes"],
@@ -427,7 +471,7 @@ function overviewView() {
       <div class="stat"><dt>Tài khoản gara</dt><dd>${state.users.length} <small>${count("staff")} điều phối · ${count("warehouse")} kho · ${count("technician")} KTV</small></dd></div>
       <div class="stat ${jobs.some((j) => j.status === "requested") ? "warn" : ""}"><dt>Việc đang mở</dt><dd>${jobs.filter((j) => OPEN.includes(j.status)).length} <small>${jobs.filter((j) => j.status === "requested").length} chờ giao</small></dd></div>
       <div class="stat"><dt>Hoàn tất hôm nay</dt><dd>${jobs.filter((j) => j.status === "completed" && isToday(j.updatedAt)).length}</dd></div>
-      <div class="stat"><dt>Xe có người lái</dt><dd>${manned}<small class="of">/${state.vans.length}</small></dd></div>
+      <div class="stat"><dt>Xe đang chạy ca</dt><dd>${manned}<small class="of">/${state.vans.length}</small></dd></div>
     </dl>
     <div class="cols">
       <section class="panel"><div class="ph"><h2>Tài khoản gara</h2><span class="count">${state.users.length}</span><div class="end"><button class="${state.inviting ? "" : "primary"}" id="invite-toggle" aria-expanded="${state.inviting}">${state.inviting ? "Đóng" : "Thêm tài khoản"}</button></div></div>
@@ -461,7 +505,7 @@ function overviewView() {
 
 // ---------- data ----------
 const get = (path) => api("GET", path);
-async function loadFleet() { [state.vans, state.techs] = await Promise.all([get("/rescue-vehicles"), get("/staff/technicians")]); }
+async function loadFleet() { [state.vans, state.duty] = await Promise.all([get("/rescue-vehicles"), get("/staff/duty")]); state.candidates = {}; }
 async function loadStock() { [state.vans, state.parts, state.stock, state.movements] = await Promise.all([get("/rescue-vehicles"), get("/parts"), get("/stock"), get("/stock/movements")]); }
 async function loadSos() { state.sos = await get("/staff/sos"); }
 async function loadBookings() { state.bookings = await get("/staff/bookings"); }
@@ -485,7 +529,7 @@ function fitMap(force) {
 new MutationObserver(() => fitMap()).observe($("#app"), { childList: true });
 addEventListener("resize", () => fitMap());
 
-function pick(id) { state.selected = id; state.pickTech = null; render(); }
+function pick(id) { state.selected = id; state.pickTech = null; delete state.candidates[id]; render(); }
 document.addEventListener("click", (e) => { const g = e.target.closest?.("svg [data-pick]"); if (g) pick(g.dataset.pick); });
 document.addEventListener("keydown", (e) => { const g = e.target.closest?.("svg [data-pick]"); if (g && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); pick(g.dataset.pick); } });
 const refocus = (id) => { const q = $(`#${id}`); if (q) { q.focus(); q.setSelectionRange(q.value.length, q.value.length); } };
@@ -510,7 +554,7 @@ boot({
   views: { overview: overviewView, dispatch: dispatchView, bookings: bookingsView, customers: customersView, fleet: fleetView, stock: stockView, move: moveView, ledger: ledgerView },
   async load() {
     state.branches = await get("/catalog/branches");
-    await Promise.all([dispatches() && loadSos(), dispatches() && loadFleet(), dispatches() && loadBookings(), dispatches() && searchVehicles(), keepsStock() && loadStock(), role() === "admin" && loadAdmin()]);
+    await Promise.all([dispatches() && syncPush(), dispatches() && loadSos(), dispatches() && loadFleet(), dispatches() && loadBookings(), dispatches() && searchVehicles(), keepsStock() && loadStock(), role() === "admin" && loadAdmin()]);
   },
   /** The customer booked, cancelled or answered a quote in the app: reload what changed and say so. */
   async onNotice(n) {
@@ -520,6 +564,7 @@ boot({
       if (n.notice === "sos") await loadSos();
       if (n.vehicleId === state.vehicle) await openVehicle(n.vehicleId);
     } catch {}
+    if (n.notice === "sos" || n.notice === "dispatch") { chime(); await loadFleet().catch(() => {}); }
     toast(n.text, n.notice === "sos");
     if ($("#quote-form")) state.draft = Object.fromEntries(new FormData($("#quote-form"))); // keep a half-typed quote across the re-render
     renderLive();
@@ -530,6 +575,9 @@ boot({
     if (t.dataset.queue) { state.queue = t.dataset.queue; render(); }
     else if (t.dataset.pick) pick(t.dataset.pick);
     else if (t.dataset.vanPick) { state.pickTech = t.dataset.vanPick; render(); }
+    else if (t.id === "push-on") act(enablePush, "Đã bật thông báo, cảnh báo sẽ tới cả khi đóng tab");
+    else if (t.dataset.duty) act(async () => { await api("POST", `/duty/${t.dataset.duty}`, {}); await loadFleet(); }, t.dataset.duty === "start" ? "Đã vào ca" : "Đã hết ca");
+    else if (t.dataset.endDuty && confirm("Kết thúc ca của kỹ thuật viên này? Xe sẽ được trả về trạng thái trống.")) act(async () => { await api("POST", `/admin/users/${t.dataset.endDuty}/end-duty`); await Promise.all([loadFleet(), loadAdmin()]); }, "Đã kết thúc ca");
     else if (t.dataset.kind) { state.prefill = moveValues(); state.moveKind = t.dataset.kind; render(); }
     else if (t.dataset.ledger) { state.ledger = t.dataset.ledger; render(); }
     else if (t.dataset.bfilter) { state.bookingFilter = t.dataset.bfilter; render(); }
@@ -580,8 +628,7 @@ boot({
     if (t.id === "booking-branch") { state.bookingBranch = t.value; return render(); }
     if (t.form?.id === "move-form") { state.prefill = moveValues(); $("#move-hint").outerHTML = moveHint(state.moveKind, state.prefill) || `<p id="move-hint" hidden></p>`; } },
   onSubmit(f, v) {
-    if (f.dataset.assign) act(async () => { state.jobs.set(f.dataset.assign, await api("POST", `/rescue/requests/${f.dataset.assign}/assign`, v)); state.pickTech = null; }, "Đã giao việc, kỹ thuật viên sẽ nhận được ngay");
-    else if (f.dataset.van) act(async () => { await api("PATCH", `/rescue-vehicles/${f.dataset.van}`, { technicianId: v.technicianId ?? null }); await loadFleet(); }, "Đã đổi kỹ thuật viên lái");
+    if (f.dataset.assign) act(async () => { state.jobs.set(f.dataset.assign, await api("POST", `/rescue/requests/${f.dataset.assign}/assign`, v)); state.pickTech = null; state.candidates = {}; }, "Đã giao việc, kỹ thuật viên sẽ nhận được ngay");
     else if (f.id === "van-form") act(async () => { await api("POST", "/rescue-vehicles", v); await loadFleet(); f.reset(); }, "Đã thêm xe");
     else if (f.id === "part-form") act(async () => { await api("POST", "/parts", { ...v, unitPriceVnd: Number(v.unitPriceVnd) }); state.parts = await get("/parts"); }, "Đã thêm phụ tùng");
     else if (f.id === "move-form") act(async () => {

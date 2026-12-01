@@ -5,6 +5,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { JWTVerifyGetKey } from "jose";
 import type { AIModel } from "./ai.ts";
 import type { PushMessage, PushSender } from "./push.ts";
+import type { WebPushSender } from "./webPush.ts";
 import { Sessions } from "./auth.ts";
 import type { Db, Queryable, Row } from "./db.ts";
 import { branches, packages, rescueProblems, rescueProblemTitle, type RescueProblem, serviceClassOf } from "./catalog.ts";
@@ -19,6 +20,8 @@ export interface AppOptions {
   now?: () => Date;            // injected in tests
   ai?: AIModel;                // undefined: assistant not configured
   push?: PushSender;           // undefined: push notifications not configured
+  webPush?: { send: WebPushSender; publicKey: string }; // undefined: Web Push tới console chưa cấu hình (chỉ còn cảnh báo trực tiếp qua SSE)
+  escalateToAdminAfterMin?: number | null; // ghi đè dutyConfig (test); undefined: dùng ESCALATE_TO_ADMIN_AFTER_MIN
   aiHourlyLimit?: number;
   logger?: boolean;
 }
@@ -221,6 +224,46 @@ export function makeContext(app: FastifyInstance, options: AppOptions) {
   };
   /** Live notice for dispatch only (SOS, a job needing a decision): the console toasts it and reloads. */
   const alertDispatch = (actor: User, kind: "sos" | "dispatch", text: string) => notices.emit("notice", { actorId: actor.id, vehicleId: null, kind, text });
+  /** Web Push tới mọi console một người đã bật thông báo, chạy nền; đăng ký đã huỷ thì xoá. Không ghi endpoint vào log. */
+  function webPushTo(userId: string, message: PushMessage) {
+    const web = options.webPush;
+    if (!web) return;
+    void (async () => {
+      const subs = (await db.query("select endpoint, p256dh, auth from web_push_subscriptions where user_id = $1", [userId])).rows;
+      for (const s of subs) {
+        const result = await web.send({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, message);
+        if (result === "gone") await db.query("delete from web_push_subscriptions where endpoint = $1", [s.endpoint]);
+        if (result === "failed") app.log.warn({ kind: message.data.kind }, "web push not delivered");
+      }
+    })().catch((error) => app.log.warn({ err: error.message }, "web push failed"));
+  }
+  /**
+   * Người nhận cảnh báo. Fallback tạm cho tới khi có bảng lịch trực on_call (giai đoạn E):
+   * mức on_call = điều phối và admin đang trong ca; không có ai trong ca thì gửi thẳng admin (mức admin).
+   */
+  async function alertRecipients(level: "on_call" | "admin", q: Queryable = db): Promise<{ level: "on_call" | "admin"; ids: string[] }> {
+    if (level === "on_call") {
+      const onDuty = (await q.query("select id from users where role in ('staff', 'admin') and on_duty_since is not null order by id")).rows.map((r) => r.id as string);
+      if (onDuty.length) return { level, ids: onDuty };
+    }
+    return { level: "admin", ids: (await q.query("select id from users where role = 'admin' order by id")).rows.map((r) => r.id as string) };
+  }
+  /**
+   * Ghi một cảnh báo vào nhật ký và báo người trực (SSE tới console đang mở + Web Push). `key` trùng thì bỏ qua, nên mỗi mốc chỉ gửi một lần.
+   * Trả id cảnh báo, hoặc null nếu mốc này đã gửi rồi.
+   */
+  async function raiseAlert(a: { key: string; kind: "unassigned" | "declined" | "accept_timeout" | "sos" | "no_technician"; text: string; level?: "on_call" | "admin"; jobId?: string; sosId?: string; actor?: User }) {
+    const to = await alertRecipients(a.level ?? "on_call");
+    const { rows } = await db.query(`insert into dispatch_alerts (dedupe_key, kind, level, job_id, sos_id, text, recipient_ids, sent_at) values ($1, $2, $3, $4, $5, $6, $7, $8)
+      on conflict (dedupe_key) do nothing returning id`, [a.key, a.kind, to.level, a.jobId ?? null, a.sosId ?? null, a.text, to.ids, now()]);
+    if (!rows[0]) return null;
+    notices.emit("notice", { actorId: a.actor?.id ?? null, vehicleId: null, kind: a.kind === "sos" ? "sos" : "dispatch", text: to.level === "admin" ? `[Chuyển admin] ${a.text}` : a.text });
+    if (!to.ids.length) app.log.warn({ kind: a.kind }, "alert has no recipient: nobody on duty and no admin account");
+    const message: PushMessage = { title: a.kind === "sos" ? "SOS" : to.level === "admin" ? "Cần admin xử lý" : "Cần điều phối", body: a.text, data: { kind: a.kind, alertId: rows[0].id, ...(a.jobId ? { jobId: a.jobId } : {}) } };
+    for (const id of to.ids) webPushTo(id, message);
+    return rows[0].id as string;
+  }
+
   /** Locks the job, runs `change` on it, and tells live listeners once the change is committed. */
   async function changeJob(user: User, id: string, change: (tx: Queryable, job: Row) => Promise<void>) {
     const result = await db.transaction(async (tx) => {
@@ -250,6 +293,8 @@ export function makeContext(app: FastifyInstance, options: AppOptions) {
       await tx.query("insert into rescue_events (job_id, status, actor_id, note, occurred_at, latitude, longitude) values ($1, $2, $3, $4, $5, $6, $7)",
         [id, to, user.id, note, now(), opts.at?.latitude ?? null, opts.at?.longitude ?? null]);
       await logActivity(tx, job.vehicle_id, "rescue", jobStatusTitle[to]!, note || rescueProblemTitle[job.problem as RescueProblem]);
+      // Việc đã được gán / nhận / huỷ: cảnh báo đang chờ của việc này coi như đã xử lý, không chuyển cấp nữa.
+      if (to !== "requested") await tx.query("update dispatch_alerts set handled_at = $2, handled_by = $3 where job_id = $1 and handled_at is null", [id, now(), user.id]);
     });
     if (ownerId !== user.id && !opts.quiet) pushTo(ownerId, { title: `Cứu hộ · ${job.vehicle.plateNumber}`, body: `${jobStatusTitle[to]}${job.technician && !["cancelled", "requested"].includes(to) ? `: ${job.technician.displayName}` : ""}${note ? ` · ${note}` : ""}`, data: { kind: "rescue", jobId: id } });
     return job;
@@ -262,9 +307,13 @@ export function makeContext(app: FastifyInstance, options: AppOptions) {
 
   // --- rescue vehicles (dispatch manages the fleet; a technician sees the van they drive) ---
   const vanSelect = "select rv.*, u.display_name as technician_name from rescue_vehicles rv left join users u on u.id = rv.technician_id";
-  async function checkTechnician(id: string | null | undefined) {
-    if (!id) return;
-    if ((await db.query("select role from users where id = $1", [id])).rows[0]?.role !== "technician") throw new HttpError(422, "Người được giao không phải kỹ thuật viên");
+
+
+  /** Kết thúc ca đang mở của một người (tự hết ca, quản trị buộc kết thúc, hoặc thu hồi quyền): trả xe, xoá vị trí cũ. */
+  async function endShift(tx: Queryable, userId: string, by: string) {
+    await tx.query("update duty_shifts set ended_at = $2, ended_by = $3 where user_id = $1 and ended_at is null", [userId, now(), by]);
+    await tx.query("update rescue_vehicles set technician_id = null, latitude = null, longitude = null, located_at = null where technician_id = $1", [userId]);
+    await tx.query("update users set on_duty_since = null where id = $1", [userId]);
   }
 
   // --- parts and the stock ledger: on hand = sum of movements per location; every change is a new movement row ---
@@ -292,6 +341,6 @@ export function makeContext(app: FastifyInstance, options: AppOptions) {
   const audit = (q: Queryable, actor: User, action: string, target: string, detail = "") =>
     q.query("insert into audit_log (actor_id, action, target, detail, occurred_at) values ($1, $2, $3, $4, $5)", [actor.id, action, target, detail, now()]);
 
-  return { app, options, db, now, sessions, authenticate, vehicleFor, requireStaff, logActivity, upsertUser, proposalsFor, jobSelect, jobRow, jobJSON, jobChanged, notices, notify, alertDispatch, changeJob, moveJob, assignedTechnician, noteBody, coordinates, requireTechnician, vanSelect, checkTechnician, lockPart, takeStock, checkLocation, requireFieldStaff, requireWarehouse, requireAdmin, audit };
+  return { app, options, db, now, sessions, authenticate, vehicleFor, requireStaff, logActivity, upsertUser, proposalsFor, jobSelect, jobRow, jobJSON, jobChanged, notices, notify, alertDispatch, raiseAlert, changeJob, moveJob, assignedTechnician, noteBody, coordinates, requireTechnician, vanSelect, endShift, lockPart, takeStock, checkLocation, requireFieldStaff, requireWarehouse, requireAdmin, audit };
 }
 export type Ctx = ReturnType<typeof makeContext>;

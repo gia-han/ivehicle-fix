@@ -57,7 +57,8 @@ Mỗi trang web giữ phiên đăng nhập riêng, nên một máy có thể m�
 | POST | `/rescue/quote`, `/rescue/requests` | kéo xe: có `latitude/longitude` thì tự tính quãng đường tới chi nhánh gần nhất; phụ phí 22:00–06:00 |
 | GET | `/rescue/requests?status=`, `/rescue/requests/:id` | việc cứu hộ kèm dòng thời gian `events`; `technician.phone` và `customer.phone` chỉ có từ `assigned` tới `awaiting_acceptance`; khách thấy việc của mình, kỹ thuật viên thấy việc được giao, `staff` thấy tất cả |
 | GET | `/staff/technicians` | chỉ `staff`, để chọn người giao việc |
-| POST | `/rescue/requests/:id/assign { technicianId, note? }` | chỉ `staff`; giao hoặc đổi người khi việc chưa xuất phát |
+| POST | `/rescue/requests/:id/assign { technicianId, note? }` | chỉ `staff`; giao hoặc đổi người khi việc chưa xuất phát. Thợ phải đang trong ca và không có việc mở khác (409), khoá dòng thợ để hai điều phối không gán trùng |
+| GET | `/rescue/requests/:id/candidates` | `staff`: thợ đang trong ca, ít việc trước rồi gần khách trước, kèm `distanceKm`, `locationStale` |
 | POST | `/rescue/requests/:id/accept { latitude?, longitude? }` | kỹ thuật viên được giao nhận ca và lên đường |
 | POST | `/rescue/requests/:id/decline { reason }` | kỹ thuật viên trả ca về hàng chờ; quá 5 phút không nhận thì máy chủ tự trả về |
 | POST | `/rescue/requests/:id/status { status: "on_site", latitude?, longitude?, note? }` | đã đến: trong 100 m quanh xe khách, hoặc phải có `note` (lý do) |
@@ -78,7 +79,11 @@ Mỗi trang web giữ phiên đăng nhập riêng, nên một máy có thể m�
 | POST | `/rescue/requests/:id/parts/return { partId, quantity }` | hoàn phụ tùng không dùng về xe (dòng `return` trong sổ kho, không sửa dòng cũ) |
 | POST | `/rescue/requests/:id/photos?stage=before\|during\|after` (body là ảnh JPEG/PNG/HEIC, ≤ 5 MB) | chủ xe hoặc kỹ thuật viên được giao; tối đa 20 ảnh/việc |
 | GET | `/rescue/requests/:id/photos/:photoId` | ai xem được việc thì xem được ảnh |
-| GET, POST, PATCH | `/rescue-vehicles`, `/rescue-vehicles/:id { technicianId }` | đội xe cứu hộ: `staff` quản lý, kỹ thuật viên thấy xe mình lái |
+| GET, POST | `/rescue-vehicles` | đội xe cứu hộ: `staff` thêm xe; không còn gán người lái cố định, kỹ thuật viên chọn xe khi vào ca |
+| GET, POST | `/duty`, `/duty/start { vehicleId }`, `/duty/end` | ca trực của kỹ thuật viên (chọn xe trống) và điều phối; không hết ca khi còn việc mở |
+| GET | `/staff/duty` | `staff`: ca của mình, số người trong ca, hotline trực |
+| POST | `/admin/users/:id/end-duty` | admin buộc kết thúc ca (ghi `audit_log`) |
+| GET, POST, DELETE | `/staff/push/key`, `/staff/push/subscriptions` | Web Push cho console (điều phối, admin) |
 | POST | `/rescue-vehicles/mine/location { latitude, longitude }` | kỹ thuật viên gửi vị trí xe; khách chỉ thấy khi việc đang `en_route`/`on_site` |
 | GET, POST | `/parts` | danh mục phụ tùng (`warehouse` thêm) |
 | GET | `/stock?location=` | tồn kho theo kho (`branch:<id>` hoặc `van:<id>`); kỹ thuật viên chỉ thấy xe mình |
@@ -112,6 +117,16 @@ Việc tính phí chỉ bắt đầu sau khi khách duyệt; phụ tùng không 
 ## Chưa làm (theo `docs/IMPLEMENTATION_PLAN.md`)
 
 Lưu tài liệu xe (signed URL), APNs (thông báo khi app đóng), app kỹ thuật viên native (hiện là trang web, chưa gửi vị trí khi tắt màn hình), triển khai lên server (cần chọn nơi chạy và có thể phát sinh chi phí). Realtime đang chạy trong một tiến trình: chạy nhiều server thì cần Postgres LISTEN/NOTIFY. Ảnh lưu trong Postgres: nhiều ảnh thì chuyển sang object storage.
+
+## Ca trực và chuyển cấp cảnh báo (`src/dutyConfig.ts`, `src/routes/duty.ts`, `src/routes/alerts.ts`)
+
+- Kỹ thuật viên vào ca bằng cách chọn một xe đang trống; điều phối vào ca không cần xe. Chỉ người trong ca mới được giao việc.
+- Cảnh báo tới người trực (tạm thời: điều phối/admin đang trong ca; không ai thì admin), qua SSE trên console đang mở và Web Push:
+  yêu cầu chờ gán quá `UNASSIGNED_ALERT_AFTER_MIN`; thợ từ chối; quá hạn nhận; SOS; yêu cầu mới khi không có thợ nào trong ca.
+  Chưa ai xử lý sau `ESCALATE_TO_ADMIN_AFTER_MIN` thì báo admin (đang `null` = tắt). Nhật ký ở bảng `dispatch_alerts`, mỗi mốc gửi một lần.
+- Bật Web Push: `npx web-push generate-vapid-keys`, điền `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` (mailto:) trong `.env`,
+  rồi bấm "Bật thông báo trên máy này" trên console. Cần HTTPS (hoặc localhost); iPhone phải thêm console ra Màn hình chính.
+- Test race với Postgres thật: `TEST_DATABASE_URL=postgres://… node --test test/console.test.ts` (cơ sở dữ liệu trống).
 
 ## Thông báo đẩy (APNs, chỉ iPhone)
 

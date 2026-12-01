@@ -1,11 +1,12 @@
 // Dispatch and admin console (/console): assigning jobs, fleet, parts and stock ledger, garage accounts.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { app, call, city, fieldScene, listen, login, now, readStream, vnSlot } from "./helpers.ts";
+import { app, call, city, db, fieldScene, listen, login, now, readStream, vnSlot } from "./helpers.ts";
 
 test("dispatch: sees every job, assigns only to technicians, reassigns until departure, cancels open jobs", async () => {
   const owner = await login("c1-owner@example.com"), dispatch = await login("c1-dispatch@example.com", "staff");
   const tech = await login("c1-tech@example.com", "technician");
+  const van = (await call("POST", "/rescue-vehicles", dispatch, { name: "Xe C1", plateNumber: "51C-C1" })).body;
   const car = (await call("POST", "/vehicles", owner, city)).body.id;
   const job = (await call("POST", "/rescue/requests", owner, { vehicleId: car, problem: "towing", latitude: 10.7725, longitude: 106.6980 })).body;
   assert.equal((await call("GET", "/rescue/requests?status=requested", dispatch)).body.some((j: any) => j.id === job.id), true);
@@ -16,6 +17,10 @@ test("dispatch: sees every job, assigns only to technicians, reassigns until dep
   assert.equal((await call("GET", "/staff/technicians", tech)).status, 403);
   const ownerId = (await call("GET", "/me", owner)).body.id;
   assert.equal((await call("POST", `/rescue/requests/${job.id}/assign`, dispatch, { technicianId: ownerId })).status, 422);
+  const offShift = await call("POST", `/rescue/requests/${job.id}/assign`, dispatch, { technicianId: techId });
+  assert.deepEqual([offShift.status, offShift.body.error], [409, "Kỹ thuật viên này đang hết ca"]);
+  assert.deepEqual((await call("GET", `/rescue/requests/${job.id}/candidates`, dispatch)).body, []);
+  await call("POST", "/duty/start", tech, { vehicleId: van.id });
   assert.equal((await call("POST", `/rescue/requests/${job.id}/assign`, dispatch, { technicianId: techId, note: "Xe kéo Q10" })).body.status, "assigned");
   assert.equal((await call("POST", `/rescue/requests/${job.id}/assign`, dispatch, { technicianId: techId })).body.status, "assigned"); // reassign is fine
   await call("POST", `/rescue/requests/${job.id}/accept`, tech, {});
@@ -25,18 +30,50 @@ test("dispatch: sees every job, assigns only to technicians, reassigns until dep
   assert.equal((await call("POST", `/rescue/requests/${job.id}/cancel`, dispatch, {})).status, 409); // finished jobs stay finished
 });
 
-test("fleet: dispatch manages vans, each driven by a technician", async () => {
+test("fleet: dispatch adds vans; technicians pick one when their shift starts", async () => {
   const dispatch = await login("c2-dispatch@example.com", "staff"), owner = await login("c2-owner@example.com");
-  const techId = (await call("GET", "/me", await login("c2-tech@example.com", "technician"))).body.id;
-  const ownerId = (await call("GET", "/me", owner)).body.id;
   assert.equal((await call("POST", "/rescue-vehicles", owner, { name: "Xe kéo 01", plateNumber: "51C-000.01" })).status, 403);
-  assert.equal((await call("POST", "/rescue-vehicles", dispatch, { name: "Xe kéo 01", plateNumber: "51C-000.01", technicianId: ownerId })).status, 422);
-  const van = (await call("POST", "/rescue-vehicles", dispatch, { name: "Xe kéo 01", plateNumber: "51c-000.01", technicianId: techId })).body;
-  assert.equal(van.plateNumber, "51C-000.01");
+  assert.equal((await call("POST", "/rescue-vehicles", dispatch, { name: "Xe kéo 01", plateNumber: "51C-000.01", technicianId: null })).status, 400); // no fixed driver any more
+  const van = (await call("POST", "/rescue-vehicles", dispatch, { name: "Xe kéo 01", plateNumber: "51c-000.01" })).body;
+  assert.deepEqual([van.plateNumber, van.technicianId], ["51C-000.01", null]);
   assert.equal((await call("POST", "/rescue-vehicles", dispatch, { name: "Xe kéo 01b", plateNumber: "51C-000.01" })).status, 409); // plate already used
-  assert.equal((await call("PATCH", `/rescue-vehicles/${van.id}`, dispatch, { technicianId: null })).body.technicianId, null);
   assert.equal((await call("GET", "/rescue-vehicles", owner)).status, 403);
-  assert.equal((await call("GET", "/rescue-vehicles", dispatch)).body.length, 1);
+  assert.equal((await call("GET", "/rescue-vehicles", dispatch)).body.some((v: any) => v.id === van.id), true);
+});
+
+test("assign: only technicians on shift, least busy then nearest first, never two open jobs at once", async () => {
+  const dispatch = await login("c5-dispatch@example.com", "staff"), other = await login("c5-dispatch2@example.com", "staff"), owner = await login("c5-owner@example.com");
+  const shift = async (name: string, lat: number | null) => {
+    const token = await login(`c5-${name}@example.com`, "technician");
+    const van = (await call("POST", "/rescue-vehicles", dispatch, { name: `Xe ${name}`, plateNumber: `51C-C5${name}` })).body;
+    await call("POST", "/duty/start", token, { vehicleId: van.id });
+    if (lat != null) await call("POST", "/rescue-vehicles/mine/location", token, { latitude: lat, longitude: 106.69 });
+    return { token, id: (await call("GET", "/me", token)).body.id as string };
+  };
+  const far = await shift("far", 10.9), near = await shift("near", 10.78), unknown = await shift("unknown", null);
+  await login("c5-off@example.com", "technician"); // never starts a shift
+  const request = async () => {
+    const car = (await call("POST", "/vehicles", owner, { ...city, plateNumber: `51A-${Math.random().toString().slice(2, 7)}` })).body.id;
+    return (await call("POST", "/rescue/requests", owner, { vehicleId: car, problem: "battery", latitude: 10.77, longitude: 106.69 })).body.id as string;
+  };
+  const first = await request(), second = await request();
+  const mine = new Set([far.id, near.id, unknown.id]); // other tests' technicians may be on shift too
+  const candidates = (await call("GET", `/rescue/requests/${first}/candidates`, dispatch)).body.filter((c: any) => mine.has(c.id));
+  assert.deepEqual(candidates.map((c: any) => c.id), [near.id, far.id, unknown.id]); // nearest first, unknown position last
+  assert.equal(candidates[0].distanceKm, 1.1);
+  assert.deepEqual(candidates.map((c: any) => c.locationStale), [false, false, true]); // no position at all counts as stale
+  await db.query("update rescue_vehicles set located_at = located_at - interval '16 minutes' where technician_id = $1", [near.id]);
+  assert.equal((await call("GET", `/rescue/requests/${first}/candidates`, dispatch)).body.find((c: any) => c.id === near.id).locationStale, true);
+  assert.equal((await call("GET", `/rescue/requests/${first}/candidates`, owner)).status, 403);
+
+  // Two dispatchers give two different jobs to the same technician at the same moment: exactly one wins.
+  const raced = await Promise.all([call("POST", `/rescue/requests/${first}/assign`, dispatch, { technicianId: near.id }), call("POST", `/rescue/requests/${second}/assign`, other, { technicianId: near.id })]);
+  assert.deepEqual(raced.map((r) => r.status).sort(), [200, 409]);
+  assert.match(raced.find((r) => r.status === 409)!.body.error, /^Kỹ thuật viên này đang có việc khác/);
+  const busyOn = raced[0]!.status === 200 ? first : second, freeJob = busyOn === first ? second : first;
+  assert.equal((await call("POST", `/rescue/requests/${busyOn}/assign`, dispatch, { technicianId: near.id })).status, 200); // re-assigning the same job is fine
+  const ranked = (await call("GET", `/rescue/requests/${freeJob}/candidates`, dispatch)).body.filter((c: any) => mine.has(c.id));
+  assert.deepEqual(ranked.map((c: any) => [c.id, c.openJobs]), [[far.id, 0], [unknown.id, 0], [near.id, 1]]); // the busy one sinks
 });
 
 test("stock ledger: receive, transfer, write off, never below zero, every change logged", async () => {

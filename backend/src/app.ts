@@ -1,8 +1,10 @@
 import Fastify, { type FastifyInstance } from "fastify";
 import { HttpError, makeContext, type AppOptions } from "./core.ts";
+import { alertRoutes } from "./routes/alerts.ts";
 import { commonRoutes } from "./routes/common.ts";
 import { consoleRoutes } from "./routes/console.ts";
 import { customerRoutes } from "./routes/customer.ts";
+import { dutyRoutes } from "./routes/duty.ts";
 import { fieldRoutes } from "./routes/field.ts";
 
 export type { AppOptions } from "./core.ts";
@@ -26,6 +28,8 @@ export function buildApp(options: AppOptions): FastifyInstance {
   commonRoutes(ctx);
   customerRoutes(ctx);
   fieldRoutes(ctx);
+  dutyRoutes(ctx);
+  alertRoutes(ctx);
   consoleRoutes(ctx);
   return app;
 }
