@@ -1,0 +1,40 @@
+workflows:
+  ios-simulator-build:
+    name: iVehicle iOS Simulator Build
+    instance_type: mac_mini_m2
+    max_build_duration: 30
+    environment:
+      xcode: latest
+    triggering:
+      events:
+        - push
+        - pull_request
+      branch_patterns:
+        - pattern: main
+          include: true
+          source: false
+    scripts:
+      - name: Run Swift package tests
+        script: ./test.sh
+      - name: Build unsigned iOS Simulator app
+        script: |
+          set -euo pipefail
+          xcodebuild \
+            -project "$CM_BUILD_DIR/iVehicle.xcodeproj" \
+            -target iVehicle \
+            -sdk iphonesimulator \
+            -configuration Release \
+            -derivedDataPath "$CM_BUILD_DIR/build" \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO
+
+          APP_PATH="$CM_BUILD_DIR/build/Build/Products/Release-iphonesimulator/iVehicle.app"
+          if [ ! -d "$APP_PATH" ]; then
+            echo "Simulator app not found at: $APP_PATH" >&2
+            exit 1
+          fi
+
+          ditto -c -k --sequesterRsrc --keepParent "$APP_PATH" "$CM_BUILD_DIR/AppBuild.zip"
+    artifacts:
+      - AppBuild.zip

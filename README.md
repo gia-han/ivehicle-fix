@@ -28,6 +28,12 @@ Native SwiftUI MVP cho khách hàng, hỗ trợ iOS 18+. Trọng tâm sản ph�
 3. Build/Run scheme `iVehicle`.
 4. Tests chạy bằng `./test.sh` (tự thêm đường dẫn framework Testing khi chỉ có Command Line Tools; nhận mọi tham số của `swift test`).
 
+## Build iOS Simulator trên Codemagic và Appetize
+
+`codemagic.yaml` ở thư mục gốc chạy Swift Package tests, build target `iVehicle` cho iOS Simulator (không cần ký app), rồi đóng gói `AppBuild.zip`. Workflow chạy khi push hoặc khi có Pull Request nhắm vào `main`. Dùng bản Release để app trong simulator trên cloud gọi API production thay vì `localhost` của máy cá nhân.
+
+Để bật CI, kết nối repository GitHub với Codemagic, chọn cấu hình `codemagic.yaml` từ nhánh `main` và tạo webhook trong phần Webhooks của ứng dụng Codemagic. Sau khi build thành công, tải `AppBuild.zip` trong Artifacts rồi tải lên Appetize để chạy thử. Đây là app dành cho iOS Simulator, không phải IPA để phát hành App Store.
+
 ## Một workspace, một API dùng chung
 
 - `iVehicle/`: app khách hàng iOS.
