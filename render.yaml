@@ -1,0 +1,38 @@
+# Render Blueprint: backend iVehicle (API + /console + /field) và PostgreSQL 16.
+# Tạo trên Render: New → Blueprint → chọn repo này. Biến có `sync: false` Render sẽ hỏi giá trị lúc tạo; để trống nếu chưa dùng.
+services:
+  - type: web
+    name: ivehicle-api
+    runtime: node
+    rootDir: backend
+    region: singapore
+    # free: máy ngủ sau ~15 phút không có truy cập, bộ quét cảnh báo (30 s) dừng theo. Chạy thật 24/7 cần gói trả phí.
+    plan: free
+    buildCommand: npm ci --omit=dev
+    startCommand: node src/server.ts # migration tự chạy khi khởi động
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: "26" # Node chạy thẳng TypeScript (type stripping), giống máy dev
+      - key: DATABASE_URL
+        fromDatabase:
+          name: ivehicle-db
+          property: connectionString
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: ALLOW_DEV_LOGIN
+        value: "false" # không bao giờ bật trên máy chủ thật
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: VAPID_PUBLIC_KEY
+        sync: false
+      - key: VAPID_PRIVATE_KEY
+        sync: false
+      - key: VAPID_SUBJECT
+        sync: false
+
+databases:
+  - name: ivehicle-db
+    region: singapore
+    plan: free
+    postgresMajorVersion: "16"
