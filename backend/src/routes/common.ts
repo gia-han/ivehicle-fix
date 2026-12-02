@@ -31,13 +31,31 @@ export function commonRoutes(ctx: Ctx) {
       return session;
     });
 
+  // Giới hạn đăng nhập sai theo IP: 5 lần/mã chưa đủ khi dò hàng loạt email. Sai quá LOGIN_FAILS_PER_IP trong LOGIN_WINDOW_MS thì chặn tới hết cửa sổ.
+  // shortcut: đếm trong bộ nhớ một tiến trình (khởi động lại là xoá); chuyển sang bảng Postgres khi chạy nhiều server.
+  const LOGIN_FAILS_PER_IP = 10, LOGIN_WINDOW_MS = 15 * 60_000;
+  const loginFails = new Map<string, number[]>();
+  const recentFails = (ip: string) => {
+    const since = now().getTime() - LOGIN_WINDOW_MS;
+    const list = (loginFails.get(ip) ?? []).filter((t) => t > since);
+    if (list.length) loginFails.set(ip, list); else loginFails.delete(ip);
+    return list;
+  };
+
   /** Garage accounts sign in with the one-time code an admin gave them; each try counts, 5 per code. */
   app.post("/auth/code", { schema: { body: { type: "object", required: ["email", "code"], additionalProperties: false, properties: { email: { type: "string", format: "email", maxLength: 200 }, code: text(20) } } } },
     async (request: FastifyRequest<{ Body: { email: string; code: string } }>) => {
+      if (recentFails(request.ip).length >= LOGIN_FAILS_PER_IP) throw new HttpError(429, "Sai mã quá nhiều lần. Thử lại sau 15 phút.");
+      const fail = () => { loginFails.set(request.ip, [...recentFails(request.ip), now().getTime()]); return new HttpError(401, "Mã đăng nhập không đúng hoặc đã hết hạn"); };
+      const fixed = options.testLogin, email = request.body.email.toLowerCase();
+      if (fixed && email === fixed.email.toLowerCase() && request.body.code === fixed.code) {
+        const row = (await db.query("select * from users where email = $1 and role <> 'customer'", [email])).rows[0];
+        if (row) { const user = toUser(row); return { token: await sessions.issue(user.id), user }; }
+      }
       const { rows } = await db.query(
         `update sign_in_codes c set attempts = attempts + 1 from users u
          where u.id = c.user_id and u.email = $1 and c.attempts < 5 and c.expires_at > $2 returning c.user_id, c.code_hash`, [request.body.email.toLowerCase(), now()]);
-      if (rows[0]?.code_hash !== hashSignInCode(request.body.code)) throw new HttpError(401, "Mã đăng nhập không đúng hoặc đã hết hạn");
+      if (rows[0]?.code_hash !== hashSignInCode(request.body.code)) throw fail();
       await db.query("delete from sign_in_codes where user_id = $1", [rows[0]!.user_id]);
       const user = toUser((await db.query("select * from users where id = $1", [rows[0]!.user_id])).rows[0]!);
       return { token: await sessions.issue(user.id), user };

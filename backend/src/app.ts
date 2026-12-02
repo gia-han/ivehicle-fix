@@ -11,7 +11,7 @@ export type { AppOptions } from "./core.ts";
 
 /** One API for three apps; each app's routes live in their own module under routes/. */
 export function buildApp(options: AppOptions): FastifyInstance {
-  const app = Fastify({ logger: options.logger ?? false, ajv: { customOptions: { removeAdditional: false } } });
+  const app = Fastify({ logger: options.logger ?? false, trustProxy: options.trustProxy ?? false, ajv: { customOptions: { removeAdditional: false } } });
 
   app.setErrorHandler((error: any, request, reply) => {
     if (error.validation) return reply.status(400).send({ error: error.message });

@@ -1,7 +1,7 @@
 // Ca trực: vào ca / hết ca, chọn xe theo ca, không hết ca khi còn việc, quản trị buộc kết thúc ca.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { call, db, fieldScene, login } from "./helpers.ts";
+import { app, call, db, fieldScene, login } from "./helpers.ts";
 
 test("duty: technician starts a shift with a free van, one van per technician, ends it", async () => {
   const dispatch = await login("d1-dispatch@example.com", "staff"), owner = await login("d1-owner@example.com");
@@ -54,4 +54,25 @@ test("duty: no ending a shift with an open job; dispatch shifts need no van; adm
   assert.equal((await call("GET", "/duty", s.tech)).body.onDutySince, null);
   assert.equal((await call("GET", "/rescue-vehicles", s.dispatch)).body.find((v: any) => v.id === s.van.id).technicianId, null);
   assert.equal((await db.query("select count(*)::int as n from audit_log where action = 'duty.forceEnd'")).rows[0]!.n, 1);
+});
+
+test("test login: a fixed code works only for that existing garage account", async () => {
+  const code = (email: string, c: string) => call("POST", "/auth/code", undefined, { email, code: c });
+  assert.equal((await code("fixed@example.com", "1")).status, 401); // no account yet
+  await login("fixed@example.com"); // a customer account is not enough
+  assert.equal((await code("fixed@example.com", "1")).status, 401);
+  await login("fixed@example.com", "admin");
+  const ok = await code("FIXED@example.com", "1");
+  assert.deepEqual([ok.status, ok.body.user.role], [200, "admin"]);
+  assert.equal((await code("fixed@example.com", "1")).status, 200); // reusable
+  assert.equal((await code("fixed@example.com", "2")).status, 401);
+  assert.equal((await code("other@example.com", "1")).status, 401);
+});
+
+test("sign-in codes: 10 wrong tries from one IP lock that IP out for 15 minutes, other IPs are unaffected", async () => {
+  const tryCode = (ip: string, code = "WRONG") => app.inject({ method: "POST", url: "/auth/code", remoteAddress: ip, payload: { email: "nobody@example.com", code } });
+  for (let i = 0; i < 10; i++) assert.equal((await tryCode("10.0.0.9")).statusCode, 401);
+  const locked = await tryCode("10.0.0.9");
+  assert.deepEqual([locked.statusCode, locked.json().error], [429, "Sai mã quá nhiều lần. Thử lại sau 15 phút."]);
+  assert.equal((await tryCode("10.0.0.10")).statusCode, 401); // another IP still gets a normal answer
 });

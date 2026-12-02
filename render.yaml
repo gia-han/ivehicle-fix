@@ -20,6 +20,8 @@ services:
           property: connectionString
       - key: SESSION_SECRET
         generateValue: true
+      - key: TRUST_PROXY
+        value: "true" # Render đứng trước app; cần để giới hạn đăng nhập theo IP thật của người dùng
       - key: ALLOW_DEV_LOGIN
         value: "false" # không bao giờ bật trên máy chủ thật
       - key: GEMINI_API_KEY
@@ -29,6 +31,11 @@ services:
       - key: VAPID_PRIVATE_KEY
         sync: false
       - key: VAPID_SUBJECT
+        sync: false
+      # Chỉ để thử nhanh (mã đăng nhập cố định cho một tài khoản gara). Xoá hai biến này khi chạy thật.
+      - key: TEST_LOGIN_EMAIL
+        sync: false
+      - key: TEST_LOGIN_CODE
         sync: false
 
 databases:

@@ -30,8 +30,12 @@ const app = buildApp({
   webPush: process.env.VAPID_PUBLIC_KEY && process.env.VAPID_PRIVATE_KEY && process.env.VAPID_SUBJECT
     ? { publicKey: process.env.VAPID_PUBLIC_KEY, send: webPushSender({ publicKey: process.env.VAPID_PUBLIC_KEY, privateKey: process.env.VAPID_PRIVATE_KEY, subject: process.env.VAPID_SUBJECT }) }
     : undefined,
+  // Tài khoản thử: TEST_LOGIN_EMAIL + TEST_LOGIN_CODE (mã cố định, dùng lại được). Tài khoản phải là tài khoản gara đã có.
+  testLogin: process.env.TEST_LOGIN_EMAIL && process.env.TEST_LOGIN_CODE ? { email: process.env.TEST_LOGIN_EMAIL, code: process.env.TEST_LOGIN_CODE } : undefined,
+  trustProxy: process.env.TRUST_PROXY === "true",
   logger: true,
 });
+if (process.env.TEST_LOGIN_EMAIL && process.env.TEST_LOGIN_CODE) app.log.warn("TEST_LOGIN is on: one garage account signs in with a fixed code. Remove TEST_LOGIN_* before real use.");
 if (process.env.ALLOW_DEV_LOGIN === "true") app.log.warn("ALLOW_DEV_LOGIN is on: anyone can sign in with just an email. Never enable this in production.");
 
 // SIGHUP: closing the terminal tab; PGlite must close cleanly or its data dir can be left unreadable.
