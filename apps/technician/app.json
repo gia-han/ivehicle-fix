@@ -1,0 +1,65 @@
+{
+  "expo": {
+    "name": "iVehicle Kỹ thuật viên",
+    "slug": "ivehicle-technician",
+    "scheme": "ivehicle-technician",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "automatic",
+    "ios": {
+      "bundleIdentifier": "com.ivehicle.technician",
+      "buildNumber": "1",
+      "supportsTablet": false,
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false,
+        "CFBundleDevelopmentRegion": "vi"
+      }
+    },
+    "android": {
+      "package": "com.ivehicle.technician",
+      "versionCode": 1,
+      "adaptiveIcon": {
+        "backgroundColor": "#1D4ED8",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      "expo-secure-store",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "iVehicle dùng vị trí xe cứu hộ của bạn khi bạn đang làm ca, để khách và điều phối biết xe đang ở đâu.",
+          "locationAlwaysAndWhenInUsePermission": "Khi bạn đang trên đường tới khách, iVehicle tiếp tục gửi vị trí xe cả lúc app ở nền để khách và điều phối thấy giờ tới. Tới nơi là app ngừng gửi.",
+          "locationAlwaysPermission": false,
+          "isIosBackgroundLocationEnabled": true,
+          "isAndroidBackgroundLocationEnabled": true
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": "iVehicle dùng camera khi bạn chụp ảnh hiện trường cho ca cứu hộ.",
+          "photosPermission": "iVehicle chỉ đọc ảnh bạn chọn để đính kèm vào ca cứu hộ.",
+          "microphonePermission": false
+        }
+      ],
+      "expo-font",
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash-icon.png",
+          "backgroundColor": "#1D4ED8",
+          "imageWidth": 200
+        }
+      ]
+    ],
+    "extra": {}
+  }
+}

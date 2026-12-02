@@ -28,9 +28,29 @@ Native SwiftUI MVP cho khách hàng, hỗ trợ iOS 18+. Trọng tâm sản ph�
 3. Build/Run scheme `iVehicle`.
 4. Tests chạy bằng `./test.sh` (tự thêm đường dẫn framework Testing khi chỉ có Command Line Tools; nhận mọi tham số của `swift test`).
 
+## Một workspace, một API dùng chung
+
+- `iVehicle/`: app khách hàng iOS.
+- `apps/technician/`: app kỹ thuật viên Expo; hướng dẫn chạy ở [`apps/technician/README.md`](apps/technician/README.md).
+- `backend/`: API và cơ sở dữ liệu dùng chung cho app khách, app kỹ thuật viên và console gara.
+
+Hai app phải trỏ tới cùng URL API để đọc/ghi cùng một nguồn dữ liệu. Không chạy backend thay thế trong repo `ivehicle-backend`; repo đó được giữ riêng để đối chiếu, còn ứng dụng kỹ thuật viên đã nằm trong workspace này.
+
+Chạy backend trong PowerShell từ thư mục gốc:
+
+```powershell
+Set-Location backend
+Copy-Item .env.example .env
+# Điền SESSION_SECRET trong .env rồi:
+npm install
+npm run dev
+```
+
+Sau đó chạy app kỹ thuật viên theo hướng dẫn trong README của app và giữ `EXPO_PUBLIC_API_URL` trỏ cùng backend (mặc định local là `http://localhost:8080` cho simulator).
+
 ## Ranh giới xác minh
 
-Máy tạo project chỉ có Command Line Tools, chưa có Xcode.app nên chưa thể chạy `xcodebuild` hoặc Simulator. Đăng nhập, backend PostgreSQL, đồng bộ, payment, push notification, AI provider và realtime rescue hiện là abstraction/demo, không phải tích hợp production.
+Khi đăng nhập online, app khách và app kỹ thuật viên đọc/ghi dữ liệu nghiệp vụ qua cùng API; dữ liệu chỉ đồng bộ giữa các máy khi chúng cùng trỏ tới một backend và một cơ sở dữ liệu. Dữ liệu demo/offline không đồng bộ. Môi trường phát triển mặc định dùng PGlite cục bộ; triển khai production cần PostgreSQL bền vững và cấu hình đúng secrets.
 
-Trước khi phát hành cần kiểm tra lại trên Xcode/iPhone thật: compile, permission copy, VoiceOver, Dynamic Type, dark/light, network/offline, privacy manifest, signing và App Store requirements.
+Máy hiện tại là Windows, không có Xcode/iOS Simulator nên không thể build hoặc chạy app SwiftUI; trước khi phát hành cần kiểm tra compile, quyền riêng tư, VoiceOver, Dynamic Type, dark/light, mạng/offline, privacy manifest và signing trên Xcode/iPhone thật. Backend còn các phần cần hoàn thiện/cấu hình production như OTP khách qua nhà cung cấp SMS, object storage cho ảnh, realtime khi chạy nhiều instance, thanh toán và push; xem `backend/README.md`.
 

@@ -30,7 +30,7 @@ Vai trò: `customer` chỉ thấy xe của mình; `staff` (nhân viên gara, đi
 | Người dùng | Ứng dụng | Route (`src/routes/`) | Giao diện | Test |
 |---|---|---|---|---|
 | Khách hàng | app iOS (`../iVehicle`) | `customer.ts`: xe, bảo dưỡng, báo giá, đặt lịch, gửi cứu hộ, AI | app iOS | `npm run test:customer` |
-| Kỹ thuật viên | app Expo (repo `ivehicle-backend`, `apps/technician`) và trang `/field` dự phòng | `field.ts`: vị trí xe, nhận việc → tới nơi → chẩn đoán, báo giá → hoàn tất, ghi phụ tùng, thu tiền, SOS; `duty.ts`: vào ca / hết ca | `public/field.html` | `npm run test:field` |
+| Kỹ thuật viên | app Expo (`../apps/technician`) và trang `/field` dự phòng | `field.ts`: vị trí xe, nhận việc → tới nơi → chẩn đoán, báo giá → hoàn tất, ghi phụ tùng, thu tiền, SOS; `duty.ts`: vào ca / hết ca | `public/field.html` | `npm run test:field` |
 | Điều phối, thủ kho, quản trị | trang `/console` (mỗi vai trò thấy khu làm việc riêng) | `console.ts`: giao việc, báo giá, đội xe, kho, tài khoản, nhật ký; `alerts.ts`: chuyển cấp cảnh báo, Web Push | `public/console.html` | `npm run test:console` |
 
 Dùng chung: `routes/common.ts` (đăng nhập, `/me`, danh mục, xem/theo dõi/hủy việc, ảnh, các API đọc xe cứu hộ/phụ tùng/tồn kho phân quyền theo vai trò), `src/core.ts` (kiểu dữ liệu, kiểm tra quyền, xử lý việc cứu hộ và kho), `public/shared.js` + `shared.css` (đăng nhập, gọi API, luồng realtime, thẻ việc). Test dùng chung `test/helpers.ts` (mỗi tệp test một cơ sở dữ liệu riêng; `fieldScene()` dựng sẵn khách, điều phối và kỹ thuật viên đang trong ca, một việc đã giao). `npm test` chạy tất cả.
