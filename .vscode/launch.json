@@ -5,8 +5,14 @@
             "name": "iVehicle: Run Full Stack",
             "type": "node",
             "request": "launch",
-            "runtimeExecutable": "cmd.exe",
-            "runtimeArgs": ["/c", "start.cmd"],
+            "runtimeExecutable": "powershell.exe",
+            "runtimeArgs": [
+                "-NoProfile",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-File",
+                "${workspaceFolder}\\start.ps1"
+            ],
             "cwd": "${workspaceFolder}",
             "console": "integratedTerminal",
             "skipFiles": ["<node_internals>/**"]
