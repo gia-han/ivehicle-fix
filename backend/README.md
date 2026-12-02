@@ -18,7 +18,8 @@ npm run typecheck
 ## Đăng nhập
 
 - `POST /auth/apple { identityToken, displayName? }`: kiểm tra token Sign in with Apple (chữ ký, issuer, audience = `APPLE_BUNDLE_ID`), trả `{ token, user }`.
-- `POST /auth/code { email, code }`: tài khoản gara (điều phối, thủ kho, kỹ thuật viên, quản trị) đăng nhập bằng mã một lần do quản trị viên cấp (24 giờ, dùng 1 lần, sai 5 lần là hủy mã). Quản trị viên đầu tiên: dừng server rồi chạy `node scripts/invite.ts <email> admin "<tên>"`.
+- `POST /auth/code { email, code }`: tài khoản gara (điều phối, thủ kho, kỹ thuật viên, quản trị) đăng nhập bằng mã một lần do quản trị viên cấp (24 giờ, dùng 1 lần, sai 5 lần là hủy mã). Một IP sai 10 lần trong 15 phút bị chặn (429) tới hết 15 phút; sau proxy (Render) đặt `TRUST_PROXY=true` để tính theo IP thật. Quản trị viên đầu tiên: dừng server rồi chạy `node scripts/invite.ts <email> admin "<tên>"` (với Render: `DATABASE_URL=<External Database URL>`).
+- Thử nhanh: đặt `TEST_LOGIN_EMAIL` + `TEST_LOGIN_CODE` thì tài khoản gara đó đăng nhập bằng mã cố định, dùng lại được. Ai biết cả hai là vào được: chỉ dùng trên máy dev.
 - `POST /auth/dev { email, role? }` (`role`: `customer`, `staff`, `warehouse`, `technician`, `admin`): chỉ khi `ALLOW_DEV_LOGIN=true`, để dev/test. **Không bật ở production.**
 - Các API còn lại gửi `Authorization: Bearer <token>` (JWT HS256, 30 ngày).
 
@@ -29,10 +30,10 @@ Vai trò: `customer` chỉ thấy xe của mình; `staff` (nhân viên gara, đi
 | Người dùng | Ứng dụng | Route (`src/routes/`) | Giao diện | Test |
 |---|---|---|---|---|
 | Khách hàng | app iOS (`../iVehicle`) | `customer.ts`: xe, bảo dưỡng, báo giá, đặt lịch, gửi cứu hộ, AI | app iOS | `npm run test:customer` |
-| Kỹ thuật viên | trang `/field` | `field.ts`: vị trí xe, nhận việc → tới nơi → hoàn tất, ghi phụ tùng | `public/field.html` | `npm run test:field` |
-| Điều phối, thủ kho, quản trị | trang `/console` (mỗi vai trò thấy khu làm việc riêng) | `console.ts`: giao việc, báo giá, đội xe, kho, tài khoản, nhật ký | `public/console.html` | `npm run test:console` |
+| Kỹ thuật viên | app Expo (repo `ivehicle-backend`, `apps/technician`) và trang `/field` dự phòng | `field.ts`: vị trí xe, nhận việc → tới nơi → chẩn đoán, báo giá → hoàn tất, ghi phụ tùng, thu tiền, SOS; `duty.ts`: vào ca / hết ca | `public/field.html` | `npm run test:field` |
+| Điều phối, thủ kho, quản trị | trang `/console` (mỗi vai trò thấy khu làm việc riêng) | `console.ts`: giao việc, báo giá, đội xe, kho, tài khoản, nhật ký; `alerts.ts`: chuyển cấp cảnh báo, Web Push | `public/console.html` | `npm run test:console` |
 
-Dùng chung: `routes/common.ts` (đăng nhập, `/me`, danh mục, xem/theo dõi/hủy việc, ảnh, các API đọc xe cứu hộ/phụ tùng/tồn kho phân quyền theo vai trò), `src/core.ts` (kiểu dữ liệu, kiểm tra quyền, xử lý việc cứu hộ và kho), `public/shared.js` + `shared.css` (đăng nhập, gọi API, luồng realtime, thẻ việc). Test dùng chung `test/helpers.ts` (mỗi tệp test một cơ sở dữ liệu riêng; `fieldScene()` dựng sẵn khách, kỹ thuật viên có xe và một việc đã giao). `npm test` chạy tất cả.
+Dùng chung: `routes/common.ts` (đăng nhập, `/me`, danh mục, xem/theo dõi/hủy việc, ảnh, các API đọc xe cứu hộ/phụ tùng/tồn kho phân quyền theo vai trò), `src/core.ts` (kiểu dữ liệu, kiểm tra quyền, xử lý việc cứu hộ và kho), `public/shared.js` + `shared.css` (đăng nhập, gọi API, luồng realtime, thẻ việc). Test dùng chung `test/helpers.ts` (mỗi tệp test một cơ sở dữ liệu riêng; `fieldScene()` dựng sẵn khách, điều phối và kỹ thuật viên đang trong ca, một việc đã giao). `npm test` chạy tất cả.
 
 Mỗi trang web giữ phiên đăng nhập riêng, nên một máy có thể mở `/console` và `/field` bằng hai tài khoản khác nhau. Trình duyệt chỉ cho trang `/field` lấy vị trí qua HTTPS hoặc `localhost`.
 
@@ -114,16 +115,22 @@ Việc tính phí chỉ bắt đầu sau khi khách duyệt; phụ tùng không 
 
 Đặt `GEMINI_API_KEY` trong `.env` (chỉ ở server, không bao giờ đưa vào app). `GEMINI_MODELS` là danh sách thử lần lượt: model quá tải (429/5xx) được thử lại một lần, model treo quá 12 giây hoặc đã ngừng (404) thì chuyển ngay sang model sau. Log ghi model nào trả lời và mất bao lâu.
 
-## Chưa làm (theo `docs/IMPLEMENTATION_PLAN.md`)
+## Triển khai (Render)
 
-Lưu tài liệu xe (signed URL), APNs (thông báo khi app đóng), app kỹ thuật viên native (hiện là trang web, chưa gửi vị trí khi tắt màn hình), triển khai lên server (cần chọn nơi chạy và có thể phát sinh chi phí). Realtime đang chạy trong một tiến trình: chạy nhiều server thì cần Postgres LISTEN/NOTIFY. Ảnh lưu trong Postgres: nhiều ảnh thì chuyển sang object storage.
+`../render.yaml` (Blueprint): web service `ivehicle-api` (Node 26, `rootDir: backend`, migration tự chạy khi khởi động) và PostgreSQL 16 `ivehicle-db`. Render: New → Blueprint → repo `ivehicle`, nhánh `main`; điền `GEMINI_API_KEY`, `VAPID_*` khi được hỏi.
+App khách bản Release và app kỹ thuật viên (EAS `preview`/`production`) trỏ tới `https://ivehicle-api.onrender.com`; nếu Render cấp URL khác thì sửa `APIConfig.productionURL` (`iVehicle/App/APIClient.swift`) và `eas.json`.
+Gói free ngủ sau ~15 phút không có truy cập: bộ quét cảnh báo dừng theo, nên chuyển cấp 24/7 cần gói trả phí.
+
+## Chưa làm
+
+Lưu tài liệu xe (signed URL); app kỹ thuật viên chưa có thông báo đẩy (đang hỏi lại máy chủ mỗi vài giây); lịch trực `on_call` (giai đoạn E, chờ dữ liệu). Realtime và giới hạn đăng nhập đang chạy trong một tiến trình: chạy nhiều server thì cần Postgres LISTEN/NOTIFY và bảng đếm. Ảnh lưu trong Postgres: nhiều ảnh thì chuyển sang object storage.
 
 ## Ca trực và chuyển cấp cảnh báo (`src/dutyConfig.ts`, `src/routes/duty.ts`, `src/routes/alerts.ts`)
 
 - Kỹ thuật viên vào ca bằng cách chọn một xe đang trống; điều phối vào ca không cần xe. Chỉ người trong ca mới được giao việc.
 - Cảnh báo tới người trực (tạm thời: điều phối/admin đang trong ca; không ai thì admin), qua SSE trên console đang mở và Web Push:
   yêu cầu chờ gán quá `UNASSIGNED_ALERT_AFTER_MIN`; thợ từ chối; quá hạn nhận; SOS; yêu cầu mới khi không có thợ nào trong ca.
-  Chưa ai xử lý sau `ESCALATE_TO_ADMIN_AFTER_MIN` thì báo admin (đang `null` = tắt). Nhật ký ở bảng `dispatch_alerts`, mỗi mốc gửi một lần.
+  Chưa ai xử lý sau `ESCALATE_TO_ADMIN_AFTER_MIN` (10 phút) thì báo admin. Vị trí xe cũ hơn `STALE_LOCATION_MIN` (15 phút) bị đánh dấu khi chọn thợ. Nhật ký ở bảng `dispatch_alerts`, mỗi mốc gửi một lần.
 - Bật Web Push: `npx web-push generate-vapid-keys`, điền `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` (mailto:) trong `.env`,
   rồi bấm "Bật thông báo trên máy này" trên console. Cần HTTPS (hoặc localhost); iPhone phải thêm console ra Màn hình chính.
 - Test race với Postgres thật: `TEST_DATABASE_URL=postgres://… node --test test/console.test.ts` (cơ sở dữ liệu trống).
