@@ -1,24 +1,15 @@
 {
+    "version": "0.2.0",
     "configurations": [
         {
-            "type": "swift",
+            "name": "iVehicle: Run Full Stack",
+            "type": "node",
             "request": "launch",
-            "args": [],
-            "cwd": "${workspaceFolder:Ivehicle update}",
-            "name": "Debug domain-verifier",
-            "target": "domain-verifier",
-            "configuration": "debug",
-            "preLaunchTask": "swift: Build Debug domain-verifier"
-        },
-        {
-            "type": "swift",
-            "request": "launch",
-            "args": [],
-            "cwd": "${workspaceFolder:Ivehicle update}",
-            "name": "Release domain-verifier",
-            "target": "domain-verifier",
-            "configuration": "release",
-            "preLaunchTask": "swift: Build Release domain-verifier"
+            "runtimeExecutable": "cmd.exe",
+            "runtimeArgs": ["/c", "start.cmd"],
+            "cwd": "${workspaceFolder}",
+            "console": "integratedTerminal",
+            "skipFiles": ["<node_internals>/**"]
         }
     ]
 }

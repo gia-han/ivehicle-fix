@@ -6,6 +6,17 @@ The former SwiftUI customer app in `iVehicle/` and web console at `/console` rem
 
 ## Run locally on Windows
 
+### Cách đơn giản nhất
+
+Trên Windows, người dùng chỉ cần tải toàn bộ thư mục xuống rồi nhấn đúp:
+
+1. `setup.cmd` — tự cài Node.js nếu thiếu, tạo `.env` và cài toàn bộ dependency.
+2. `start.cmd` — tự mở backend và ứng dụng web.
+
+Trong VS Code có thể nhấn **F5**, chọn **iVehicle: Run Full Stack** để chạy toàn bộ quy trình.
+
+### Chạy thủ công
+
 Use two PowerShell terminals. Set up the backend once:
 
 ```powershell
