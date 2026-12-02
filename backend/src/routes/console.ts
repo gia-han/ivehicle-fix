@@ -1,12 +1,44 @@
 // Garage console (/console): dispatch (staff) assigns jobs and runs the fleet; the warehouse keeper runs parts and stock; admins also manage accounts and read the audit log.
 import type { FastifyRequest } from "fastify";
+import { randomUUID } from "node:crypto";
 import { inviteStaff } from "../auth.ts";
+import { getBranch, normalizeWeeklyHours } from "../branchHours.ts";
 import { STALE_LOCATION_MIN } from "../dutyConfig.ts";
 import { distanceMeters, finalStatuses } from "../rescueFlow.ts";
+import { classifyRescueItem } from "../inventory.ts";
 import { sendWeb, HttpError, idParams, type GarageRole, type JobRequest, notFound, text, toBooking, toPart, toUser, toVan, toVehicle, uuid, vnd, type Ctx } from "../core.ts";
 
 export function consoleRoutes(ctx: Ctx) {
   const { authenticate, vehicleFor, requireStaff, logActivity, proposalsFor, moveJob, vanSelect, endShift, lockPart, takeStock, checkLocation, requireWarehouse, requireAdmin, audit, notify, app, db, now } = ctx;
+  const branchHoursParams = { type: "object", required: ["branchId"], properties: { branchId: text(50) } } as const;
+  const branchHoursBody = {
+    type: "object", additionalProperties: false, required: ["weeklyHours"],
+    properties: {
+      weeklyHours: {
+        type: "array", minItems: 7, maxItems: 7,
+        items: { type: "array", maxItems: 8, items: { type: "array", minItems: 2, maxItems: 2, items: { type: "integer", minimum: 0, maximum: 1440 } } },
+      },
+    },
+  } as const;
+
+  app.put("/admin/branches/:branchId/hours", {
+    preHandler: authenticate,
+    schema: { params: branchHoursParams, body: branchHoursBody },
+  }, async (request: FastifyRequest<{ Params: { branchId: string }; Body: { weeklyHours: unknown } }>) => {
+    requireAdmin(request.user);
+    const branch = await getBranch(db, request.params.branchId, now());
+    if (!branch) throw notFound();
+    const weeklyHours = normalizeWeeklyHours(request.body.weeklyHours);
+    if (!weeklyHours) throw new HttpError(422, "Lịch mở cửa không hợp lệ hoặc có khung giờ bị trùng");
+    const updatedAt = now();
+    await db.transaction(async (tx) => {
+      await tx.query(
+        "update branch_opening_hours set weekly_hours = $2::jsonb, updated_at = $3, updated_by = $4 where branch_id = $1",
+        [branch.id, JSON.stringify(weeklyHours), updatedAt, request.user.id]);
+      await audit(tx, request.user, "branch.hours.update", branch.name, "Đã cập nhật lịch hoạt động theo tuần");
+    });
+    return getBranch(db, branch.id, updatedAt);
+  });
 
   app.get("/staff/technicians", { preHandler: authenticate }, async (request) => {
     requireStaff(request.user);
@@ -108,10 +140,14 @@ export function consoleRoutes(ctx: Ctx) {
       return reply.status(201).send(toVan((await db.query(`${vanSelect} where rv.id = $1`, [rows[0]!.id])).rows[0]!));
     });
 
-  app.post("/parts", { preHandler: authenticate, schema: { body: { type: "object", additionalProperties: false, required: ["sku", "name", "unitPriceVnd"], properties: { sku: text(50), name: text(100), unitPriceVnd: vnd } } } },
-    async (request: FastifyRequest<{ Body: { sku: string; name: string; unitPriceVnd: number } }>, reply) => {
+  app.post("/parts", { preHandler: authenticate, schema: { body: { type: "object", additionalProperties: false, required: ["name", "unitPriceVnd"], properties: { sku: text(50), name: text(100), unitPriceVnd: vnd } } } },
+    async (request: FastifyRequest<{ Body: { sku?: string; name: string; unitPriceVnd: number } }>, reply) => {
       requireWarehouse(request.user);
-      const { rows } = await db.query("insert into parts (sku, name, unit_price_vnd, created_at) values ($1, $2, $3, $4) returning *", [request.body.sku.trim().toUpperCase(), request.body.name.trim(), request.body.unitPriceVnd, now()]);
+      const name = request.body.name.trim();
+      const classification = classifyRescueItem(name);
+      const sku = request.body.sku?.trim().toUpperCase() || `${classification.skuPrefix}-${randomUUID().replace(/-/g, "").slice(0, 8).toUpperCase()}`;
+      const { rows } = await db.query("insert into parts (sku, name, unit_price_vnd, created_at) values ($1, $2, $3, $4) on conflict (sku) do nothing returning *", [sku, name, request.body.unitPriceVnd, now()]);
+      if (!rows[0]) throw new HttpError(409, "Mã SKU đã tồn tại. Hãy tạo lại vật tư để sinh mã mới.");
       return reply.status(201).send(toPart(rows[0]!));
     });
 

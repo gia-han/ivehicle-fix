@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Alert, Image, Linking, Platform, Pressable, Text, View, useWindowDimensions } from 'react-native';
+import QRCode from 'react-native-qrcode-svg';
 import { ApiError, api, photoSource } from '../api';
 import { directionsUrl } from '../geo';
 import type {
   AuditEntry, Branch, GarageActivity, GarageBooking, GarageDutyOverview, GarageExpense, GarageMaintenance,
-  GarageSosAlert, GarageVehicle, Job, Part, RepairProposal, RepairProposalInput, Role,
+  GarageSosAlert, GarageVehicle, Job, Part, RepairProposal, RepairProposalInput, Role, WeeklyHours,
   StockItem, StockMovement, User, Van,
 } from '../types';
 import { CATEGORY_LABEL, LINE_LABEL, PROBLEM_LABEL, RESOLUTION_LABEL } from '../labels';
@@ -37,7 +38,9 @@ type WorkspaceSheet =
   | { kind: 'invite' }
   | { kind: 'rerole'; account: User }
   | { kind: 'part' }
-  | { kind: 'van' };
+  | { kind: 'partQr'; part: Part }
+  | { kind: 'van' }
+  | { kind: 'branchHours'; branch: Branch };
 type GarageData = {
   jobs: Job[]; bookings: GarageBooking[]; vehicles: GarageVehicle[]; vans: Van[]; duty: GarageDutyOverview | null;
   sos: GarageSosAlert[]; branches: Branch[]; stock: StockItem[]; parts: Part[]; movements: StockMovement[];
@@ -69,10 +72,10 @@ const movementNames: Record<string, string> = {
 };
 const auditNames: Record<string, string> = {
   'account.invite': 'Cấp quyền và mã đăng nhập', 'account.revoke': 'Thu hồi quyền', 'job.cancel': 'Hủy việc cứu hộ',
-  'stock.writeOff': 'Xuất hủy phụ tùng', 'booking.cancel': 'Hủy lịch hẹn', 'quote.approve_on_behalf': 'Duyệt báo giá thay khách',
+  'stock.writeOff': 'Xuất hủy vật tư', 'booking.cancel': 'Hủy lịch hẹn', 'quote.approve_on_behalf': 'Duyệt báo giá thay khách',
   'quote.reject_on_behalf': 'Từ chối báo giá thay khách', 'acceptance.accept_on_behalf': 'Nghiệm thu thay khách',
   'acceptance.reject_on_behalf': 'Báo chưa ổn thay khách', 'payment.confirm': 'Đối soát khoản thu',
-  'sos.resolve': 'Đóng cảnh báo SOS', 'duty.forceEnd': 'Buộc kết thúc ca',
+  'sos.resolve': 'Đóng cảnh báo SOS', 'duty.forceEnd': 'Buộc kết thúc ca', 'branch.hours.update': 'Cập nhật giờ garage',
 };
 const permissions = [
   ['Xem hàng đợi và giao việc cứu hộ', 'Có', 'Không', 'Việc được giao', 'Có'],
@@ -82,9 +85,9 @@ const permissions = [
   ['Lịch hẹn: xác nhận, hoàn tất, hủy', 'Có', 'Không', 'Không', 'Có'],
   ['Hồ sơ xe khách, báo giá, ghi bảo dưỡng', 'Có', 'Không', 'Không', 'Có'],
   ['Xem tồn kho', 'Xem', 'Có', 'Xe của mình', 'Có'],
-  ['Nhập, chuyển, xuất hủy, thêm phụ tùng', 'Không', 'Có', 'Không', 'Có'],
+  ['Nhập, chuyển, xuất hủy, thêm vật tư cứu hộ', 'Không', 'Có', 'Không', 'Có'],
   ['Duyệt báo giá cứu hộ, quyết định thay khách', 'Có', 'Không', 'Lập báo giá', 'Có'],
-  ['Ghi phụ tùng dùng cho việc, ảnh, trạng thái, thu tiền', 'Không', 'Không', 'Có', 'Không'],
+  ['Ghi vật tư dùng cho việc, ảnh, trạng thái, thu tiền', 'Không', 'Không', 'Có', 'Không'],
   ['Đối soát khoản thu', 'Không', 'Không', 'Không', 'Có'],
   ['Nhận và xử lý SOS', 'Có', 'Không', 'Gửi SOS', 'Có'],
   ['Tài khoản và nhật ký thao tác', 'Không', 'Không', 'Không', 'Có'],
@@ -171,6 +174,86 @@ function MapBoard({ data, selectedJobId, onSelectJob, onOpenMap }: {
   );
 }
 
+const weekDays = ['Chủ nhật', 'Thứ hai', 'Thứ ba', 'Thứ tư', 'Thứ năm', 'Thứ sáu', 'Thứ bảy'];
+type HourRangeDraft = { open: string; close: string };
+
+function formatMinute(minute: number): string {
+  return `${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`;
+}
+
+function parseMinute(value: string, close: boolean): number | undefined {
+  const match = /^(\d{1,2}):([0-5]\d)$/.exec(value.trim());
+  if (!match) return undefined;
+  const hour = Number(match[1]), minute = Number(match[2]);
+  if (hour === 24 && minute === 0 && close) return 1440;
+  return hour < 24 ? hour * 60 + minute : undefined;
+}
+
+function BranchHoursEditor({ branch, busy, error, onClose, onSave }: {
+  branch: Branch; busy: boolean; error: string | null; onClose: () => void; onSave: (hours: WeeklyHours) => void;
+}) {
+  const [draft, setDraft] = useState<HourRangeDraft[][]>(() => branch.weeklyHours.map((day) =>
+    day.map(([open, close]) => ({ open: formatMinute(open), close: formatMinute(close) }))));
+  const [localError, setLocalError] = useState<string | null>(null);
+
+  const updateDay = (day: number, intervals: HourRangeDraft[]) =>
+    setDraft((current) => current.map((existing, index) => index === day ? intervals : existing));
+  const save = () => {
+    const hours: WeeklyHours = [];
+    for (const day of draft) {
+      const intervals: [number, number][] = [];
+      for (const interval of day) {
+        const open = parseMinute(interval.open, false), close = parseMinute(interval.close, true);
+        if (open === undefined || close === undefined || open === close) {
+          setLocalError('Nhập giờ theo dạng HH:MM; giờ đóng có thể là 24:00.');
+          return;
+        }
+        intervals.push([open, close]);
+      }
+      hours.push(intervals);
+    }
+    setLocalError(null);
+    onSave(hours);
+  };
+
+  return (
+    <Sheet title={`Giờ hoạt động · ${branch.name}`} onClose={onClose}>
+      <ErrorText text={localError ?? error} />
+      <Text style={[t.footnote, { color: c.secondary, marginHorizontal: 4, marginBottom: 10 }]}>
+        Giờ Việt Nam. Có thể thêm nhiều khung giờ trong ngày; giờ mở sau giờ đóng được hiểu là qua nửa đêm.
+      </Text>
+      {weekDays.map((dayName, dayIndex) => (
+        <View key={dayName} style={{ paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: c.separator }}>
+          <Text style={[t.headline, { color: c.label, marginBottom: 8 }]}>{dayName}</Text>
+          {draft[dayIndex]!.map((interval, intervalIndex) => (
+            <View key={`${dayIndex}:${intervalIndex}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <View style={{ flex: 1 }}>
+                <Field label="Mở" value={interval.open} onChangeText={(open) => updateDay(dayIndex, draft[dayIndex]!.map((item, index) => index === intervalIndex ? { ...item, open } : item))}
+                  placeholder="08:00" autoCapitalize="none" />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Field label="Đóng" value={interval.close} onChangeText={(close) => updateDay(dayIndex, draft[dayIndex]!.map((item, index) => index === intervalIndex ? { ...item, close } : item))}
+                  placeholder="18:00" autoCapitalize="none" />
+              </View>
+              <Pressable accessibilityRole="button" accessibilityLabel={`Xóa khung giờ ${dayName}`} onPress={() => updateDay(dayIndex, draft[dayIndex]!.filter((_, index) => index !== intervalIndex))}
+                style={{ padding: 10 }}>
+                <Text style={[t.footnote, { color: c.red }]}>Xóa</Text>
+              </Pressable>
+            </View>
+          ))}
+          {!draft[dayIndex]!.length ? <Text style={[t.footnote, { color: c.secondary, marginBottom: 8 }]}>Nghỉ cả ngày</Text> : null}
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 4 }}>
+            <Button label="Thêm khung giờ" tone="tinted" onPress={() => updateDay(dayIndex, [...draft[dayIndex]!, { open: '08:00', close: '18:00' }])} />
+            <Button label="Mở 24/24" tone="tinted" onPress={() => updateDay(dayIndex, [{ open: '00:00', close: '24:00' }])} />
+            <Button label="Nghỉ" tone="tinted" onPress={() => updateDay(dayIndex, [])} />
+          </View>
+        </View>
+      ))}
+      <Button label="Lưu lịch hoạt động" busy={busy} onPress={save} />
+    </Sheet>
+  );
+}
+
 export function GarageWorkspace({ user, onSettings }: Props) {
   const [tab, setTab] = useState<Tab>(user.role === 'warehouse' ? 'stock' : user.role === 'admin' ? 'overview' : 'dispatch');
   const [data, setData] = useState<GarageData>(emptyData);
@@ -203,7 +286,7 @@ export function GarageWorkspace({ user, onSettings }: Props) {
   const [ledgerFilter, setLedgerFilter] = useState('all');
   const [moveKind, setMoveKind] = useState<MoveKind>('transfer');
   const [moveDraft, setMoveDraft] = useState({ partId: '', from: '', to: '', quantity: '1', note: '' });
-  const [partDraft, setPartDraft] = useState({ sku: '', name: '', unitPrice: '' });
+  const [partDraft, setPartDraft] = useState({ name: '', unitPrice: '' });
   const [vanDraft, setVanDraft] = useState({ name: '', plateNumber: '' });
   const [inviteDraft, setInviteDraft] = useState({ email: '', displayName: '', role: 'technician' as Exclude<Role, 'customer'> });
   const [roleDraft, setRoleDraft] = useState<Exclude<Role, 'customer'>>('technician');
@@ -242,13 +325,14 @@ export function GarageWorkspace({ user, onSettings }: Props) {
     return () => { active = false; clearInterval(timer); };
   }, [user.role, reloadKey, searchTerm]);
 
-  async function runAction(action: () => Promise<unknown>, reload = true) {
-    if (busy) return;
+  async function runAction<T>(action: () => Promise<T>, reload = true): Promise<T | undefined> {
+    if (busy) return undefined;
     setBusy(true); setError(null);
     try {
-      await action();
+      const result = await action();
       setSheet(null);
       if (reload) refresh();
+      return result;
     } catch (e) { setError(errorMessage(e, 'Không thực hiện được thao tác')); }
     finally { setBusy(false); }
   }
@@ -422,7 +506,7 @@ export function GarageWorkspace({ user, onSettings }: Props) {
       (moveKind !== 'receive' && !moveDraft.from) || (moveKind !== 'writeOff' && !moveDraft.to) ||
       (moveKind === 'transfer' && moveDraft.from === moveDraft.to) ||
       (moveKind === 'writeOff' && !moveDraft.note.trim())) {
-      setError('Chọn phụ tùng, nơi đi/đến hợp lệ, số lượng nguyên dương và ghi lý do khi xuất hủy.');
+      setError('Chọn vật tư, nơi đi/đến hợp lệ, số lượng nguyên dương và ghi lý do khi xuất hủy.');
       return;
     }
     if (moveKind !== 'receive' && quantity > onHand(moveDraft.partId, moveDraft.from)) {
@@ -442,14 +526,15 @@ export function GarageWorkspace({ user, onSettings }: Props) {
 
   async function createPart() {
     const unitPriceVnd = Number(partDraft.unitPrice);
-    if (!partDraft.sku.trim() || !partDraft.name.trim() || !Number.isSafeInteger(unitPriceVnd) || unitPriceVnd < 0) {
-      setError('Nhập mã SKU, tên phụ tùng và giá hợp lệ.');
+    if (!partDraft.name.trim() || !partDraft.unitPrice.trim() || !Number.isSafeInteger(unitPriceVnd) || unitPriceVnd < 0) {
+      setError('Nhập tên vật tư cứu hộ và giá hợp lệ.');
       return;
     }
-    await runAction(async () => {
-      await api.createPart({ sku: partDraft.sku.trim(), name: partDraft.name.trim(), unitPriceVnd });
-      setPartDraft({ sku: '', name: '', unitPrice: '' });
-    });
+    const created = await runAction(() => api.createPart({ name: partDraft.name.trim(), unitPriceVnd }));
+    if (created) {
+      setPartDraft({ name: '', unitPrice: '' });
+      setSheet({ kind: 'partQr', part: created });
+    }
   }
 
   async function createVan() {
@@ -599,7 +684,11 @@ export function GarageWorkspace({ user, onSettings }: Props) {
         </View>)}
       </Section> : null}
       {job.parts.length ? <Section title="Phụ tùng đã dùng">
-        {job.parts.map((part) => <Row key={part.id} label={`${part.name} · ${part.sku} × ${part.quantity}`} value={money(part.totalVnd)} />)}
+        {job.parts.map((part) => <Row key={part.id}>
+          <Text style={{ fontSize: 20 }}>{part.icon}</Text>
+          <Text style={[t.body, { color: c.label, flex: 1 }]}>{part.name} · {part.sku} × {part.quantity}</Text>
+          <Text style={[t.body, { color: c.secondary }]}>{money(part.totalVnd)}</Text>
+        </Row>)}
         <Row label="Cộng" value={money(job.partsTotalVnd)} />
       </Section> : null}
       {job.photos.length ? <Section title="Ảnh hiện trường">
@@ -739,6 +828,11 @@ export function GarageWorkspace({ user, onSettings }: Props) {
           <Row label="Hoàn tất hôm nay" value={String(completedToday)} />
           <Row label="Xe đang chạy ca" value={`${staffedVans}/${data.vans.length}`} />
         </Section>
+        <Section title="Giờ hoạt động garage" footer="Lịch lưu trong cơ sở dữ liệu và được dùng cho định tuyến cứu hộ, đặt lịch bảo dưỡng.">
+          {data.branches.map((branch) => <Row key={branch.id} label={branch.name}
+            value={`${branch.hoursLabel ?? 'Xem lịch'} · Chỉnh sửa`}
+            onPress={() => { setError(null); setSheet({ kind: 'branchHours', branch }); }} chevron />)}
+        </Section>
         <Section title="Tài khoản gara">
           <Row><Button label="Thêm tài khoản" onPress={() => { setInviteDraft({ email: '', displayName: '', role: 'technician' }); setSheet({ kind: 'invite' }); }} /></Row>
           {inviteResult ? <View style={{ padding: 14, gap: 5 }}>
@@ -847,19 +941,28 @@ export function GarageWorkspace({ user, onSettings }: Props) {
 
       {!loading && activeTab === 'stock' && isWarehouse ? <>
         <Section title="Tồn kho">
-          <Row label="Mã phụ tùng" value={String(data.parts.length)} />
+          <Row label="Mã vật tư cứu hộ" value={String(data.parts.length)} />
           <Row label="Tổng tồn" value={`${stockTotal.toLocaleString('vi-VN')} đơn vị`} />
           <Row label="Chỗ sắp hết hàng" value={String(lowStock.length)} />
           <Row label="Giao dịch hôm nay" value={String(todayMovements)} />
-          <Field label="Tìm phụ tùng theo tên hoặc SKU" value={stockQuery} onChangeText={setStockQuery} autoCapitalize="none" />
-          <Row><Button label="Tạo phụ tùng" tone="tinted" onPress={() => { setPartDraft({ sku: '', name: '', unitPrice: '' }); setSheet({ kind: 'part' }); }} /></Row>
+          <Field label="Tìm vật tư theo tên hoặc SKU" value={stockQuery} onChangeText={setStockQuery} autoCapitalize="none" />
+          <Row><Button label="Thêm vật tư cứu hộ" tone="tinted" onPress={() => { setPartDraft({ name: '', unitPrice: '' }); setSheet({ kind: 'part' }); }} /></Row>
           {filteredParts.length ? filteredParts.map((part) => {
             const counts = locations.map(([location]) => ({ location, count: onHand(part.id, location) }));
             return <View key={part.id}>
-              <Row label={`${part.name} · ${part.sku} · ${money(part.unitPriceVnd)}`} value={`${counts.reduce((sum, item) => sum + item.count, 0)} đơn vị`} />
+              <Row onPress={() => setSheet({ kind: 'partQr', part })} chevron>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 }}>
+                  <Text style={{ fontSize: 24 }}>{part.icon}</Text>
+                  <View style={{ flex: 1 }}>
+                    <Text style={[t.body, { color: c.label }]}>{part.name}</Text>
+                    <Text style={[t.footnote, { color: c.secondary }]}>{part.categoryLabel} · {part.sku} · {money(part.unitPriceVnd)}</Text>
+                  </View>
+                  <Text style={[t.footnote, { color: c.secondary }]}>{counts.reduce((sum, item) => sum + item.count, 0)} đơn vị</Text>
+                </View>
+              </Row>
               {counts.map(({ location, count }) => <Row key={`${part.id}:${location}`} label={locationName(location)} value={`${count}${count > 0 && count <= (location.startsWith('van:') ? 1 : 3) ? ' · Sắp hết' : ''}`} />)}
             </View>;
-          }) : <Row label={data.parts.length ? 'Không có phụ tùng khớp.' : 'Chưa có mã phụ tùng. Tạo mã ở mục Nhập & chuyển.'} />}
+          }) : <Row label={data.parts.length ? 'Không có vật tư khớp.' : 'Chưa có vật tư. Tạo mã ở mục Nhập & chuyển.'} />}
         </Section>
         <Section title={`Cần bổ sung · ${lowStock.length}`} footer="Ngưỡng cảnh báo: còn ≤ 1 trên xe hoặc ≤ 3 ở chi nhánh.">
           {lowStock.length ? lowStock.map((item) => <Row key={`${item.part.id}:${item.location}`} label={`${item.part.name} · ${locationName(item.location)} · còn ${item.onHand}`}
@@ -877,8 +980,14 @@ export function GarageWorkspace({ user, onSettings }: Props) {
           <Segmented options={[['receive', 'Nhập hàng'], ['transfer', 'Chuyển kho'], ['writeOff', 'Xuất hủy']] as const} value={moveKind} onChange={setMoveKind} />
           {data.parts.length ? <>
             <Text style={[t.footnote, { color: c.secondary, paddingHorizontal: 14 }]}>Phụ tùng</Text>
-            {data.parts.map((part) => <Row key={part.id} label={`${part.name} · ${part.sku}`} value={moveDraft.partId === part.id ? 'Đang chọn' : undefined}
-              onPress={() => setMoveDraft({ ...moveDraft, partId: part.id })} />)}
+            {data.parts.map((part) => <Row key={part.id} onPress={() => setMoveDraft({ ...moveDraft, partId: part.id })}>
+              <Text style={{ fontSize: 20 }}>{part.icon}</Text>
+              <View style={{ flex: 1 }}>
+                <Text style={[t.body, { color: c.label }]}>{part.name} · {part.sku}</Text>
+                <Text style={[t.footnote, { color: c.secondary }]}>{part.categoryLabel}</Text>
+              </View>
+              {moveDraft.partId === part.id ? <Text style={[t.footnote, { color: c.tint }]}>Đang chọn</Text> : null}
+            </Row>)}
             {moveKind !== 'receive' ? <>
               <Text style={[t.footnote, { color: c.secondary, paddingHorizontal: 14, marginTop: 10 }]}>Lấy từ</Text>
               {locations.map(([location]) => <Row key={`from:${location}`} label={locationName(location)} value={moveDraft.from === location ? 'Đang chọn' : undefined}
@@ -894,12 +1003,12 @@ export function GarageWorkspace({ user, onSettings }: Props) {
             {moveDraft.partId ? <Row label="Tồn trước giao dịch" value={moveKind === 'receive' ? `${locationName(moveDraft.to || 'nơi nhận')} sẽ nhận ${moveDraft.quantity}` : `${locationName(moveDraft.from)}: ${onHand(moveDraft.partId, moveDraft.from)} đơn vị`} /> : null}
             <Row><Button label={moveKind === 'receive' ? 'Ghi nhập kho' : moveKind === 'transfer' ? 'Ghi chuyển kho' : 'Ghi xuất hủy'} busy={busy} onPress={() => void submitMovement()} /></Row>
           </> : <>
-            <Row label="Chưa có phụ tùng." />
-            <Row><Button label="Thêm mã phụ tùng" onPress={() => { setPartDraft({ sku: '', name: '', unitPrice: '' }); setSheet({ kind: 'part' }); }} /></Row>
+            <Row label="Chưa có vật tư cứu hộ." />
+            <Row><Button label="Thêm vật tư" onPress={() => { setPartDraft({ name: '', unitPrice: '' }); setSheet({ kind: 'part' }); }} /></Row>
           </>}
         </Section>
-        <Section title="Thêm mã phụ tùng">
-          <Row><Button label="Tạo mã mới" tone="tinted" onPress={() => { setPartDraft({ sku: '', name: '', unitPrice: '' }); setSheet({ kind: 'part' }); }} /></Row>
+        <Section title="Thêm vật tư cứu hộ">
+          <Row><Button label="Tạo vật tư mới" tone="tinted" onPress={() => { setPartDraft({ name: '', unitPrice: '' }); setSheet({ kind: 'part' }); }} /></Row>
         </Section>
       </> : null}
 
@@ -946,12 +1055,21 @@ export function GarageWorkspace({ user, onSettings }: Props) {
           onPress={() => setRoleDraft(role)} />)}
         <Button label="Cấp mã một lần" busy={busy} onPress={() => void createAccount(sheet.account)} />
       </Sheet> : null}
-      {sheet?.kind === 'part' ? <Sheet title="Tạo phụ tùng" onClose={() => setSheet(null)}>
+      {sheet?.kind === 'part' ? <Sheet title="Tạo vật tư cứu hộ" onClose={() => setSheet(null)}>
         <ErrorText text={error} />
-        <Field label="Mã SKU" value={partDraft.sku} onChangeText={(sku) => setPartDraft({ ...partDraft, sku })} autoCapitalize="characters" maxLength={50} />
-        <Field label="Tên phụ tùng" value={partDraft.name} onChangeText={(name) => setPartDraft({ ...partDraft, name })} maxLength={100} />
+        <Text style={[t.footnote, { color: c.secondary, marginHorizontal: 4, marginBottom: 10 }]}>Nhập tên và giá; hệ thống tự phân loại, sinh SKU và tạo QR.</Text>
+        <Field label="Tên vật tư cứu hộ" value={partDraft.name} onChangeText={(name) => setPartDraft({ ...partDraft, name })} maxLength={100} />
         <Field label="Đơn giá (VND)" value={partDraft.unitPrice} onChangeText={(unitPrice) => setPartDraft({ ...partDraft, unitPrice })} keyboardType="number-pad" />
-        <Button label="Tạo phụ tùng" busy={busy} onPress={() => void createPart()} />
+        <Button label="Tạo vật tư & mã QR" busy={busy} onPress={() => void createPart()} />
+      </Sheet> : null}
+      {sheet?.kind === 'partQr' ? <Sheet title={`${sheet.part.icon} ${sheet.part.name}`} onClose={() => setSheet(null)}>
+        <View style={{ alignItems: 'center', padding: 18, backgroundColor: '#ffffff', borderRadius: 16, marginBottom: 14 }}>
+          <QRCode value={sheet.part.qrValue} size={190} />
+        </View>
+        <Row label="Nhóm tự động" value={sheet.part.categoryLabel} />
+        <Row label="SKU tự sinh" value={sheet.part.sku} />
+        <Row label="Định danh QR" value={sheet.part.qrValue} />
+        <Text style={[t.footnote, { color: c.secondary, marginTop: 10, marginHorizontal: 4 }]}>Có thể lưu hoặc in mã này để dán lên vật tư. QR chứa định danh nội bộ iVehicle.</Text>
       </Sheet> : null}
       {sheet?.kind === 'van' ? <Sheet title="Thêm xe cứu hộ" onClose={() => setSheet(null)}>
         <ErrorText text={error} />
@@ -959,6 +1077,9 @@ export function GarageWorkspace({ user, onSettings }: Props) {
         <Field label="Biển số" value={vanDraft.plateNumber} onChangeText={(plateNumber) => setVanDraft({ ...vanDraft, plateNumber })} autoCapitalize="characters" maxLength={20} placeholder="Ví dụ: 51C-123.45" />
         <Button label="Thêm xe" busy={busy} onPress={() => void createVan()} />
       </Sheet> : null}
+      {sheet?.kind === 'branchHours' ? <BranchHoursEditor branch={sheet.branch} busy={busy} error={error}
+        onClose={() => setSheet(null)}
+        onSave={(weeklyHours) => void runAction(() => api.updateBranchHours(sheet.branch.id, weeklyHours))} /> : null}
     </Screen>
   );
 }

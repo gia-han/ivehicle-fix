@@ -34,6 +34,36 @@ test("dev login is off unless enabled", async () => {
   await locked.close();
 });
 
+test("rescue routes only heavy cases to open garages and alerts dispatch when manual routing is needed", async () => {
+  const owner = await login("routing-owner@example.com");
+  const car = (await call("POST", "/vehicles", owner, { ...city, plateNumber: "51R-777.88" })).body.id;
+  const minor = await call("POST", "/rescue/requests", owner, { vehicleId: car, problem: "flatTire", latitude: 10.7725, longitude: 106.6980 });
+  assert.deepEqual([minor.body.garageRouting, minor.body.branch], ["not_required", null]);
+
+  const heavy = await call("POST", "/rescue/requests", owner, { vehicleId: car, problem: "towing", latitude: 10.7725, longitude: 106.6980 });
+  assert.deepEqual([heavy.body.garageRouting, heavy.body.branch.id], ["selected", "q10"]);
+
+  const afterHoursApp = buildApp({
+    db, sessionSecret, appleBundleId: "x", allowDevLogin: true,
+    now: () => new Date(Date.UTC(2026, 9, 14, 15, 30)),
+  });
+  const q10Hours = (await db.query("select weekly_hours from branch_opening_hours where branch_id = 'q10'")).rows[0]!.weekly_hours;
+  try {
+    await db.query("update branch_opening_hours set weekly_hours = $1::jsonb where branch_id = 'q10'", [JSON.stringify(Array.from({ length: 7 }, () => []))]);
+    const afterHours = await afterHoursApp.inject({
+      method: "POST", url: "/rescue/requests", headers: { authorization: `Bearer ${owner}` },
+      payload: { vehicleId: car, problem: "towing", latitude: 10.7725, longitude: 106.6980 },
+    });
+    assert.equal(afterHours.statusCode, 201);
+    assert.deepEqual([afterHours.json().garageRouting, afterHours.json().branch], ["no_open_garage", null]);
+    const alerts = await db.query("select kind from dispatch_alerts where job_id = $1", [afterHours.json().id]);
+    assert.equal(alerts.rows[0]?.kind, "garage_unavailable");
+  } finally {
+    await db.query("update branch_opening_hours set weekly_hours = $1::jsonb where branch_id = 'q10'", [JSON.stringify(q10Hours)]);
+    await afterHoursApp.close();
+  }
+});
+
 test("demo role changes are honored only through the dev-login endpoint", async () => {
   const first = await call("POST", "/auth/dev", undefined, { email: "switch@example.com", role: "customer" });
   assert.equal(first.status, 200);
@@ -147,7 +177,7 @@ test("bookings: server price, class check, slot rules, no double booking, cancel
   assert.match(ok.body.code, /^IV-2026-\d{6}$/);
   assert.equal((await call("POST", "/bookings", owner, { vehicleId: car, packageId: "carAB-5k", branchId: "q7", startsAt: vnSlot(15, 9) })).status, 409);
   assert.equal((await call("POST", "/bookings", owner, { vehicleId: car, packageId: "motorbike-oil", branchId: "q10", startsAt: vnSlot(15, 10) })).status, 422);
-  assert.equal((await call("POST", "/bookings", owner, { vehicleId: car, packageId: "carAB-5k", branchId: "q10", startsAt: vnSlot(15, 19) })).status, 422);
+  assert.equal((await call("POST", "/bookings", owner, { vehicleId: car, packageId: "carAB-5k", branchId: "q7", startsAt: vnSlot(15, 20) })).status, 422);
   assert.equal((await call("POST", "/bookings", owner, { vehicleId: car, packageId: "carAB-5k", branchId: "nowhere", startsAt: vnSlot(15, 10) })).status, 422);
   const cancelled = await call("POST", `/bookings/${ok.body.id}/cancel`, owner);
   assert.equal(cancelled.body.status, "cancelled");

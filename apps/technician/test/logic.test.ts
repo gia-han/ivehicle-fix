@@ -40,7 +40,7 @@ describe('hành động theo bước (khớp src/rescueFlow.ts của backend)', 
   });
   test('đang xử lý: bàn giao cần ảnh sau xử lý; hoàn phụ tùng chỉ khi đã ghi', () => {
     expect(ids(job('in_progress'))).toEqual(['photo_after', 'parts', 'extra_quote']);
-    const used = [{ id: 'p', sku: 's', name: 'n', quantity: 1, unitPriceVnd: 1, totalVnd: 1 }];
+    const used = [{ id: 'p', sku: 's', name: 'n', quantity: 1, unitPriceVnd: 1, totalVnd: 1, icon: '📦' }];
     expect(ids(job('in_progress', { photos: [photo('after')], parts: used }))).toEqual(['result', 'parts', 'return_part', 'photo_after', 'extra_quote']);
   });
   test('thu tiền sau bàn giao, tới khi đủ; ca đã kết thúc không có nút', () => {

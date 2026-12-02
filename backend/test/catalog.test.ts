@@ -1,7 +1,7 @@
 // Mirrors the Swift domain tests so server and app prices stay in step.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { branches, isAfterHours, isBookableSlot, nearestBranch, packages, rescueEstimate, serviceClassOf, straightLineKm, type RescueProblem, type VehicleType } from "../src/catalog.ts";
+import { branches, isAfterHours, isBookableSlot, isBranchOpenAt, nearestBranch, nearestOpenBranch, packages, rescueEstimate, serviceClassOf, straightLineKm, type RescueProblem, type VehicleType, type WeeklyHours } from "../src/catalog.ts";
 
 const vn = (y: number, mo: number, d: number, h: number, mi = 0) => new Date(Date.UTC(y, mo - 1, d, h - 7, mi));
 
@@ -44,12 +44,34 @@ test("nearest branch from Bến Thành is Quận 10, ~4.3 km by road", () => {
   assert.ok(Math.abs(straightLineKm(10.734, 106.7215, 10.734, 106.7215)) < 1e-9);
 });
 
+test("rescue routing only selects the nearest branch while it is open", () => {
+  const location = { latitude: 10.7725, longitude: 106.6980 };
+  assert.equal(nearestOpenBranch(location.latitude, location.longitude, vn(2026, 10, 14, 8))?.branch.id, "q10");
+  assert.equal(nearestOpenBranch(location.latitude, location.longitude, vn(2026, 10, 14, 17, 59))?.branch.id, "q10");
+  assert.equal(nearestOpenBranch(location.latitude, location.longitude, vn(2026, 10, 14, 23))?.branch.id, "q10");
+  assert.equal(nearestOpenBranch(location.latitude, location.longitude, vn(2026, 10, 14, 7, 59))?.branch.id, "q10");
+});
+
+test("weekly garage schedules support closed days, overnight hours and 24/24", () => {
+  const binhTan = branches.find((branch) => branch.id === "binh-tan")!;
+  assert.equal(isBranchOpenAt(binhTan.weeklyHours, vn(2026, 10, 18, 12)), false); // Sunday
+  assert.equal(isBranchOpenAt(binhTan.weeklyHours, vn(2026, 10, 19, 8)), true); // Monday
+  const q10 = branches.find((branch) => branch.id === "q10")!;
+  assert.equal(isBranchOpenAt(q10.weeklyHours, vn(2026, 10, 14, 2)), true);
+
+  const overnight: WeeklyHours = Array.from({ length: 7 }, () => []);
+  overnight[3] = [[22 * 60, 6 * 60]];
+  assert.equal(isBranchOpenAt(overnight, vn(2026, 10, 14, 23)), true);
+  assert.equal(isBranchOpenAt(overnight, vn(2026, 10, 15, 5, 59)), true);
+  assert.equal(isBranchOpenAt(overnight, vn(2026, 10, 15, 6)), false);
+});
+
 test("bookable slots: on the hour, inside opening hours, future, within 30 days", () => {
   const branch = branches[0]!;
   const now = vn(2026, 10, 14, 10, 30);
   assert.equal(isBookableSlot(vn(2026, 10, 14, 11), branch, now), true);
   assert.equal(isBookableSlot(vn(2026, 10, 14, 10), branch, now), false);  // past
-  assert.equal(isBookableSlot(vn(2026, 10, 14, 18), branch, now), false);  // closed
+  assert.equal(isBookableSlot(vn(2026, 10, 14, 20), branch, now), false);  // closed
   assert.equal(isBookableSlot(vn(2026, 10, 15, 7), branch, now), false);   // before opening
   assert.equal(isBookableSlot(vn(2026, 10, 15, 9, 30), branch, now), false); // not on the hour
   assert.equal(isBookableSlot(vn(2026, 11, 20, 9), branch, now), false);   // too far ahead

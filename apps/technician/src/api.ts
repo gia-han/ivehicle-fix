@@ -1,4 +1,4 @@
-import type { AuditEntry, Booking, Branch, Coords, DiagnosisCategory, Duty, GarageActivity, GarageBooking, GarageDutyOverview, GarageExpense, GarageInvite, GarageMaintenance, GarageSosAlert, GarageVehicle, Job, Part, PhotoStage, QuoteLine, RepairProposal, RepairProposalInput, Resolution, Role, ServicePackage, StockItem, StockMovement, User, Van, Vehicle } from './types';
+import type { AuditEntry, Booking, Branch, Coords, DiagnosisCategory, Duty, GarageActivity, GarageBooking, GarageDutyOverview, GarageExpense, GarageInvite, GarageMaintenance, GarageSosAlert, GarageVehicle, Job, Part, PhotoStage, QuoteLine, RepairProposal, RepairProposalInput, Resolution, Role, ServicePackage, StockItem, StockMovement, User, Van, Vehicle, WeeklyHours } from './types';
 
 import { BASE, configProblem } from './config';
 
@@ -109,11 +109,13 @@ export const api = {
   resolveSos: (id: string, note: string) => request<void>('POST', `/staff/sos/${id}/resolve`, { note }),
   endUserDuty: (id: string) => request<void>('POST', `/admin/users/${id}/end-duty`),
   adminAudit: () => request<AuditEntry[]>('GET', '/admin/audit'),
+  updateBranchHours: (branchId: string, weeklyHours: WeeklyHours) =>
+    request<Branch>('PUT', `/admin/branches/${encodeURIComponent(branchId)}/hours`, { weeklyHours }),
   users: () => request<User[]>('GET', '/admin/users'),
   inviteUser: (email: string, role: Exclude<Role, 'customer'>, displayName?: string) =>
     request<GarageInvite>('POST', '/admin/users', { email: email.trim().toLowerCase(), role, ...(displayName ? { displayName: displayName.trim() } : {}) }),
   revokeUser: (id: string) => request<User>('POST', `/admin/users/${id}/revoke`, {}),
-  createPart: (part: { sku: string; name: string; unitPriceVnd: number }) => request<Part>('POST', '/parts', part),
+  createPart: (part: { sku?: string; name: string; unitPriceVnd: number }) => request<Part>('POST', '/parts', part),
   stockMovement: (movement: { partId: string; quantity: number; from?: string; to?: string; note?: string }) =>
     request<{ ok: boolean }>('POST', '/stock/movements', movement),
   duty: () => request<Duty>('GET', '/duty'),

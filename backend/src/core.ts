@@ -8,7 +8,8 @@ import type { PushMessage, PushSender } from "./push.ts";
 import type { WebPushSender } from "./webPush.ts";
 import { Sessions } from "./auth.ts";
 import type { Db, Queryable, Row } from "./db.ts";
-import { branches, packages, rescueProblems, rescueProblemTitle, type RescueProblem, serviceClassOf } from "./catalog.ts";
+import { branches, needsTowing, packages, rescueProblems, rescueProblemTitle, type RescueProblem, serviceClassOf } from "./catalog.ts";
+import { classifyRescueItem } from "./inventory.ts";
 import { canMove, etaMinutes, paymentStatus } from "./rescueFlow.ts";
 
 export interface AppOptions {
@@ -64,14 +65,18 @@ export const toQuote = (q: Row) => ({ id: q.id, version: q.version, status: q.st
 export const toPayment = (p: Row) => ({ id: p.id, method: p.method, amountVnd: p.amount_vnd, reference: p.reference, recordedAt: p.recorded_at, confirmedAt: p.confirmed_at });
 export const toJob = (r: Row, events: Row[], parts: Row[], photos: Row[], quotes: Row[] = [], payments: Row[] = [], review: Row | null = null) => {
   // parts rows are net quantities per part and price (consumed minus returned to the van)
-  const used = parts.filter((p) => p.quantity > 0).map((p) => ({ id: p.id, sku: p.sku, name: p.name, quantity: p.quantity, unitPriceVnd: p.unit_price_vnd, totalVnd: p.quantity * p.unit_price_vnd }));
+  const used = parts.filter((p) => p.quantity > 0).map((p) => ({ id: p.id, sku: p.sku, name: p.name, quantity: p.quantity, unitPriceVnd: p.unit_price_vnd, totalVnd: p.quantity * p.unit_price_vnd, ...classifyRescueItem(p.name) }));
   const approved = quotes.find((q) => q.status === "approved");
   const amountDueVnd = approved?.total_vnd ?? 0, paidVnd = payments.reduce((sum, p) => sum + p.amount_vnd, 0);
   const vanLocated = r.van_latitude != null && r.latitude != null;
+  const garageRouting = !needsTowing(r.problem) ? "not_required"
+    : r.branch_id ? "selected"
+      : r.latitude == null || r.longitude == null ? "location_missing" : "no_open_garage";
   return {
     id: r.id, vehicleId: r.vehicle_id, problem: r.problem, status: r.status, estimateVnd: r.estimate_vnd, afterHours: r.after_hours,
     distanceKm: (r.distance_m ?? 0) / 1000, latitude: r.latitude, longitude: r.longitude,
     branch: r.branch_id ? { id: r.branch_id, name: branches.find((b) => b.id === r.branch_id)?.name ?? r.branch_id } : null,
+    garageRouting,
     vehicle: { plateNumber: r.plate_number, manufacturer: r.manufacturer, model: r.model },
     technician: r.technician_id ? { id: r.technician_id, displayName: r.technician_name || r.technician_email || "Kỹ thuật viên", phone: callable.has(r.status) && r.technician_phone || null } : null,
     // Only the owner, the assigned technician and dispatch can see a job, so each side gets the other's number while the job runs.
@@ -92,7 +97,13 @@ export const toJob = (r: Row, events: Row[], parts: Row[], photos: Row[], quotes
   };
 };
 export const toVan = (r: Row) => ({ id: r.id, name: r.name, plateNumber: r.plate_number, technicianId: r.technician_id, technicianName: r.technician_name ?? null, latitude: r.latitude, longitude: r.longitude, locatedAt: r.located_at });
-export const toPart = (r: Row) => ({ id: r.id, sku: r.sku, name: r.name, unitPriceVnd: r.unit_price_vnd });
+export const toPart = (r: Row) => {
+  const classification = classifyRescueItem(r.name);
+  return {
+    id: r.id, sku: r.sku, name: r.name, unitPriceVnd: r.unit_price_vnd, ...classification,
+    qrValue: `ivehicle://inventory/${encodeURIComponent(r.sku)}`,
+  };
+};
 /** Customer-facing wording for each job status; also the activity title when it changes. */
 export const jobStatusTitle: Record<string, string> = {
   requested: "Đã tiếp nhận yêu cầu cứu hộ", assigned: "Đã điều phối kỹ thuật viên", en_route: "Kỹ thuật viên đang tới",
@@ -255,7 +266,7 @@ export function makeContext(app: FastifyInstance, options: AppOptions) {
    * Ghi một cảnh báo vào nhật ký và báo người trực (SSE tới console đang mở + Web Push). `key` trùng thì bỏ qua, nên mỗi mốc chỉ gửi một lần.
    * Trả id cảnh báo, hoặc null nếu mốc này đã gửi rồi.
    */
-  async function raiseAlert(a: { key: string; kind: "unassigned" | "declined" | "accept_timeout" | "sos" | "no_technician"; text: string; level?: "on_call" | "admin"; jobId?: string; sosId?: string; actor?: User }) {
+  async function raiseAlert(a: { key: string; kind: "unassigned" | "declined" | "accept_timeout" | "sos" | "no_technician" | "garage_unavailable"; text: string; level?: "on_call" | "admin"; jobId?: string; sosId?: string; actor?: User }) {
     const to = await alertRecipients(a.level ?? "on_call");
     const { rows } = await db.query(`insert into dispatch_alerts (dedupe_key, kind, level, job_id, sos_id, text, recipient_ids, sent_at) values ($1, $2, $3, $4, $5, $6, $7, $8)
       on conflict (dedupe_key) do nothing returning id`, [a.key, a.kind, to.level, a.jobId ?? null, a.sosId ?? null, a.text, to.ids, now()]);

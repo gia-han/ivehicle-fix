@@ -3,6 +3,30 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { app, call, city, db, fieldScene, listen, login, now, readStream, vnSlot } from "./helpers.ts";
 
+test("admin persists and validates each branch's weekly opening hours", async () => {
+  const admin = await login("hours-admin@example.com", "admin");
+  const staff = await login("hours-staff@example.com", "staff");
+  const q7 = (await call("GET", "/catalog/branches")).body.find((branch: any) => branch.id === "q7");
+  const closedWeek = Array.from({ length: 7 }, () => []);
+  const path = "/admin/branches/q7/hours";
+  assert.equal((await call("PUT", path, staff, { weeklyHours: closedWeek })).status, 403);
+  assert.equal((await call("PUT", path, admin, { weeklyHours: [[[480, 600], [540, 720]], ...closedWeek.slice(1)] })).status, 422);
+  const overnightOverlap: [number, number][][] = Array.from({ length: 7 }, () => []);
+  overnightOverlap[3] = [[1320, 360]];
+  overnightOverlap[4] = [[300, 600]];
+  assert.equal((await call("PUT", path, admin, { weeklyHours: overnightOverlap })).status, 422);
+  try {
+    const updated = await call("PUT", path, admin, { weeklyHours: closedWeek });
+    assert.equal(updated.status, 200);
+    assert.deepEqual(updated.body.weeklyHours, closedWeek);
+    assert.equal(updated.body.hoursLabel, "Đóng cửa");
+    const listed = (await call("GET", "/catalog/branches")).body.find((branch: any) => branch.id === "q7");
+    assert.deepEqual(listed.weeklyHours, closedWeek);
+  } finally {
+    assert.equal((await call("PUT", path, admin, { weeklyHours: q7.weeklyHours })).status, 200);
+  }
+});
+
 test("dispatch: sees every job, assigns only to technicians, reassigns until departure, cancels open jobs", async () => {
   const owner = await login("c1-owner@example.com"), dispatch = await login("c1-dispatch@example.com", "staff");
   const tech = await login("c1-tech@example.com", "technician");
@@ -96,6 +120,19 @@ test("stock ledger: receive, transfer, write off, never below zero, every change
   assert.equal((await call("GET", "/stock/movements", tech)).status, 403);
   assert.equal((await call("GET", "/rescue-vehicles", keeper)).body.length > 0, true); // vans are stock locations
   assert.equal((await call("GET", "/rescue/requests", keeper)).body.length, 0); // but jobs are dispatch's
+});
+
+test("rescue stock automatically categorizes items and creates unique prefixed SKUs and QR payloads", async () => {
+  const keeper = await login("inventory-auto-keeper@example.com", "warehouse");
+  const first = await call("POST", "/parts", keeper, { name: "Bộ vá lốp không săm", unitPriceVnd: 180_000 });
+  const second = await call("POST", "/parts", keeper, { name: "Bộ vá lốp không săm", unitPriceVnd: 180_000 });
+  assert.equal(first.status, 201);
+  assert.equal(second.status, 201);
+  assert.match(first.body.sku, /^TIR-[A-F0-9]{8}$/);
+  assert.notEqual(first.body.sku, second.body.sku);
+  assert.deepEqual([first.body.category, first.body.categoryLabel, first.body.icon], ["tire", "Lốp & vá nhanh", "🛞"]);
+  assert.equal(first.body.qrValue, `ivehicle://inventory/${first.body.sku}`);
+  assert.equal((await call("POST", "/parts", keeper, { name: "Vật tư không rõ nhóm", unitPriceVnd: 1, sku: first.body.sku })).status, 409);
 });
 
 test("garage accounts: admin invites with a one-time sign-in code, and can revoke", async () => {

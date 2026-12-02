@@ -11,8 +11,11 @@ const env = (name: string, fallback?: string) => {
   return value;
 };
 
+import { seedDemoRescueInventory } from "./demoInventory.ts";
+
 const db = await connect(env("DATABASE_URL", "pglite:./data/dev"));
 await migrate(db);
+const demoInventorySeeded = process.env.ALLOW_DEV_LOGIN === "true" && await seedDemoRescueInventory(db);
 const app = buildApp({
   db,
   sessionSecret: env("SESSION_SECRET"),
@@ -39,6 +42,7 @@ const app = buildApp({
 });
 if (process.env.TEST_LOGIN_EMAIL && process.env.TEST_LOGIN_CODE) app.log.warn("TEST_LOGIN is on: one garage account signs in with a fixed code. Remove TEST_LOGIN_* before real use.");
 if (process.env.ALLOW_DEV_LOGIN === "true") app.log.warn("ALLOW_DEV_LOGIN is on: anyone can sign in with just an email. Never enable this in production.");
+if (demoInventorySeeded) app.log.info("Seeded demo rescue inventory and vehicles.");
 
 // SIGHUP: closing the terminal tab; PGlite must close cleanly or its data dir can be left unreadable.
 for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.once(signal, async () => { await app.close(); await db.close(); process.exit(0); });

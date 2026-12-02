@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Alert, Pressable, Text, View } from 'react-native';
 import { api, ApiError } from '../api';
 import type { Booking, Branch, Job, Role, ServicePackage, User, Vehicle } from '../types';
+import { bookingHoursForBranch, hoursLabelForDate } from '../branchHours';
 import { currentPositionResult } from '../tracking';
 import { c, t } from '../theme';
 import { Button, ErrorText, Field, LargeTitle, NavBar, Notice, Pill, Row, Screen, Section, Sheet, Spinner } from '../ui';
@@ -106,7 +107,9 @@ export function CustomerWorkspace({ user, onSettings }: Props) {
       const [nextPackages, nextBranches] = await Promise.all([api.catalogPackages(vehicle.serviceClass), api.catalogBranches()]);
       setPackages(nextPackages); setBranches(nextBranches);
       setSelectedPackage(nextPackages[0]?.id ?? ''); setSelectedBranch(nextBranches[0]?.id ?? '');
-      setBookingDate(localDate(1)); setBookingHour(String(Math.max(nextBranches[0]?.openingHour ?? 9, 9)).padStart(2, '0')); setBookingSheet(true);
+      const nextDate = localDate(1);
+      const firstHour = bookingHoursForBranch(nextBranches[0], nextDate)[0] ?? 9;
+      setBookingDate(nextDate); setBookingHour(String(firstHour).padStart(2, '0')); setBookingSheet(true);
     } catch (e) { setError(e instanceof ApiError ? e.message : 'Không tải được lịch dịch vụ'); }
     finally { setBusy(false); }
   };
@@ -122,7 +125,7 @@ export function CustomerWorkspace({ user, onSettings }: Props) {
       && calendarDate.getUTCFullYear() === year && calendarDate.getUTCMonth() === month - 1 && calendarDate.getUTCDate() === day;
     const now = Date.now();
     if (!vehicle || !selectedPackage || !branch || !validDate
-      || !Number.isInteger(hour) || hour < branch.openingHour || hour >= branch.closingHour
+      || !Number.isInteger(hour) || !bookingHoursForBranch(branch, bookingDate).includes(hour)
       || !Number.isFinite(startsAt.getTime()) || startsAt.getTime() <= now || startsAt.getTime() > now + 30 * 86_400_000) {
       setError('Chọn xe, gói dịch vụ, chi nhánh và giờ hợp lệ.');
       return;
@@ -160,9 +163,7 @@ export function CustomerWorkspace({ user, onSettings }: Props) {
 
   const tabs: [Tab, string][] = [['home', 'Tổng quan'], ['vehicles', 'Xe'], ['rescue', 'Cứu hộ'], ['bookings', 'Lịch hẹn']];
   const activeBranch = branches.find((branch) => branch.id === selectedBranch);
-  const bookingHours = activeBranch
-    ? Array.from({ length: activeBranch.closingHour - activeBranch.openingHour }, (_, index) => activeBranch.openingHour + index)
-    : [];
+  const bookingHours = bookingHoursForBranch(activeBranch, bookingDate);
   const propulsionOptions: [Vehicle['propulsionType'], string][] = vehicleDraft.vehicleType === 'car'
     ? [['gasoline', 'Xăng'], ['diesel', 'Dầu diesel'], ['hybrid', 'Hybrid'], ['electric', 'Điện']]
     : vehicleDraft.vehicleType === 'motorcycle'
@@ -175,6 +176,8 @@ export function CustomerWorkspace({ user, onSettings }: Props) {
         <Pill text={statusNames[job.status]} tone={job.status === 'completed' ? 'ok' : job.status === 'cancelled' ? 'danger' : 'warn'} />
       </View>
       <Text style={[t.subhead, { color: c.secondary }]}>Ước tính {vnd(job.estimateVnd)}{job.technician ? ` · ${job.technician.displayName}` : ''}</Text>
+      {job.garageRouting === 'no_open_garage' ? <Notice tone="warn">Chưa có gara đang mở gần vị trí. Điều phối sẽ liên hệ bạn để thống nhất phương án kéo xe.</Notice> : null}
+      {job.garageRouting === 'location_missing' ? <Notice tone="warn">Chưa đủ GPS để tìm gara đang mở. Vui lòng liên hệ điều phối để xác nhận vị trí.</Notice> : null}
       {job.status === 'quote_sent' ? <View style={{ flexDirection: 'row', gap: 8 }}>
         <Button label="Duyệt báo giá" disabled={busy} onPress={() => void act(() => api.decideQuote(job.id, true))} style={{ flex: 1 }} />
         <Button label="Từ chối" tone="destructive" disabled={busy} onPress={() => Alert.alert('Từ chối báo giá?', 'Kỹ thuật viên sẽ nhận được quyết định của bạn.', [
@@ -294,9 +297,10 @@ export function CustomerWorkspace({ user, onSettings }: Props) {
         </Row>)}
         <Text style={[t.footnote, { color: c.secondary, marginTop: 12, marginBottom: 8 }]}>Chi nhánh</Text>
         {branches.map((branch) => <Row key={branch.id} label={branch.name}
-          value={`${branch.openingHour}:00–${branch.closingHour}:00 · ${branch.address}`} onPress={() => {
+          value={`${hoursLabelForDate(branch.weeklyHours, bookingDate)} · ${branch.address}`} onPress={() => {
             setSelectedBranch(branch.id);
-            setBookingHour(String(Math.max(branch.openingHour, Number(bookingHour))).padStart(2, '0'));
+            const available = bookingHoursForBranch(branch, bookingDate);
+            setBookingHour(String(available.includes(Number(bookingHour)) ? Number(bookingHour) : available[0] ?? 9).padStart(2, '0'));
           }} />)}
         <Field label="Ngày (YYYY-MM-DD)" value={bookingDate} onChangeText={setBookingDate} autoCapitalize="none" />
         <Text style={[t.footnote, { color: c.secondary, marginBottom: 8 }]}>Giờ bắt đầu</Text>
@@ -305,6 +309,7 @@ export function CustomerWorkspace({ user, onSettings }: Props) {
               onPress={() => setBookingHour(String(hour).padStart(2, '0'))} style={{ backgroundColor: bookingHour === String(hour).padStart(2, '0') ? c.tintFill : c.field, borderRadius: 16, paddingHorizontal: 12, paddingVertical: 8 }}>
               <Text style={[t.footnote, { color: bookingHour === String(hour).padStart(2, '0') ? '#fff' : c.label }]}>{String(hour).padStart(2, '0')}:00</Text>
             </Pressable>)}
+          {!bookingHours.length ? <Text style={[t.footnote, { color: c.secondary }]}>Chi nhánh đóng cửa hoặc ngày chưa hợp lệ.</Text> : null}
         </View>
         <Button label="Xác nhận đặt lịch" busy={busy} onPress={() => void createBooking()} />
       </Sheet> : null}

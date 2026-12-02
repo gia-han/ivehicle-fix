@@ -19,36 +19,35 @@ function useSend(run: () => Promise<void>) {
 
 // Chọn phụ tùng từ kho trên xe của mình (GET /stock) và ghi số lượng đã dùng; server trừ kho và lưu giá lúc dùng.
 export function PartsForm({ stock, onSubmit }: { stock: StockItem[] | null; onSubmit: (partId: string, quantity: number) => Promise<void> }) {
-  const [picked, setPicked] = useState<StockItem | null>(null);
-  const [quantity, setQuantity] = useState('1');
-  const problem = picked ? validateQuantity(quantity, picked.onHand) : null;
-  const { busy, error, setError, send } = useSend(() => onSubmit(picked!.part.id, Number(quantity)));
+  const [busyPart, setBusyPart] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  async function submitPart(item: StockItem) {
+    setBusyPart(item.part.id);
+    setError(null);
+    try { await onSubmit(item.part.id, 1); haptic.success(); }
+    catch (e) { haptic.error(); setError(e instanceof Error ? e.message : 'Không ghi nhận được vật tư.'); }
+    finally { setBusyPart(null); }
+  }
 
   if (!stock) return <Text style={[t.subhead, { color: c.secondary }]}>Đang tải kho trên xe…</Text>;
-  if (stock.length === 0) return <Text style={[t.body, { color: c.secondary }]}>Kho trên xe của bạn đang trống. Liên hệ thủ kho để bổ sung phụ tùng.</Text>;
+  if (stock.length === 0) return <Text style={[t.body, { color: c.secondary }]}>Kho vật tư trên xe đang trống. Liên hệ thủ kho để bổ sung.</Text>;
   return (
     <View>
-      <Section title="Chọn phụ tùng" compact>
+      <Section title="Vật tư cứu hộ trên xe" compact>
         {stock.map((s) => (
-          <Row key={s.part.id} onPress={() => { haptic.select(); setPicked(s); setQuantity('1'); setError(null); }}>
+          <View key={s.part.id} style={{ padding: 12, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+            <Text accessibilityLabel={s.part.categoryLabel} style={{ fontSize: 26 }}>{s.part.icon}</Text>
             <View style={{ flex: 1 }}>
               <Text style={[t.body, { color: c.label }]}>{s.part.name}</Text>
-              <Text style={[t.footnote, { color: c.secondary }]}>{s.part.sku} · còn {s.onHand} · {vnd(s.part.unitPriceVnd)}</Text>
+              <Text style={[t.footnote, { color: c.secondary }]}>{s.part.categoryLabel} · {s.part.sku} · còn {s.onHand} · {vnd(s.part.unitPriceVnd)}</Text>
             </View>
-            {picked?.part.id === s.part.id ? <Text style={[t.headline, { color: c.tint }]}>✓</Text> : null}
-          </Row>
+            <Button label="Dùng 1" tone="tinted" busy={busyPart === s.part.id} disabled={busyPart !== null} onPress={() => void submitPart(s)} />
+          </View>
         ))}
       </Section>
-      {picked ? (
-        <View style={{ marginTop: 22 }}>
-          <Field label={`Số lượng đã dùng (tối đa ${Math.min(picked.onHand, 100)})`} value={quantity} keyboardType="number-pad" onChangeText={(x) => { setQuantity(x.replace(/[^0-9]/g, '')); setError(null); }} />
-          <Text style={[t.footnote, { color: c.secondary, marginBottom: 14, marginLeft: 4 }]}>
-            Thành tiền {vnd(picked.part.unitPriceVnd * (Number(quantity) || 0))}. Kho trên xe được trừ ngay.
-          </Text>
-          <ErrorText text={error ?? problem} />
-          <Button label="Ghi phụ tùng" busy={busy} disabled={!!problem} onPress={send} />
-        </View>
-      ) : null}
+      <Text style={[t.footnote, { color: c.secondary, marginTop: 10, marginHorizontal: 4 }]}>Mỗi lần bấm ghi nhận 1 vật tư; máy chủ kiểm tra tồn kho và báo giá đã được khách duyệt trước khi trừ.</Text>
+      <ErrorText text={error} />
     </View>
   );
 }
@@ -147,14 +146,15 @@ export function QuoteForm({ stock, supplementary, onSubmit }: { stock: StockItem
       <Field label="Tiền công (đ)" value={amounts.labor} keyboardType="number-pad" onChangeText={(x) => setAmounts((a) => ({ ...a, labor: x }))} />
       <Field label="Phí di chuyển (đ)" value={amounts.travel} keyboardType="number-pad" onChangeText={(x) => setAmounts((a) => ({ ...a, travel: x }))} />
       <Field label="Phí kéo xe (đ)" value={amounts.towing} keyboardType="number-pad" onChangeText={(x) => setAmounts((a) => ({ ...a, towing: x }))} />
-      <Section title="Phụ tùng trên xe" compact>
+      <Section title="Vật tư cứu hộ trên xe" compact>
         {!stock ? <Row><Text style={[t.subhead, { color: c.secondary }]}>Đang tải kho trên xe…</Text></Row>
-          : stock.length === 0 ? <Row><Text style={[t.subhead, { color: c.secondary }]}>Xe không có phụ tùng.</Text></Row>
+          : stock.length === 0 ? <Row><Text style={[t.subhead, { color: c.secondary }]}>Xe chưa có vật tư.</Text></Row>
           : stock.map((s) => (
             <Row key={s.part.id}>
+              <Text style={{ fontSize: 22 }}>{s.part.icon}</Text>
               <View style={{ flex: 1 }}>
                 <Text style={[t.body, { color: c.label }]}>{s.part.name}</Text>
-                <Text style={[t.footnote, { color: c.secondary }]}>còn {s.onHand} · {vnd(s.part.unitPriceVnd)}</Text>
+                <Text style={[t.footnote, { color: c.secondary }]}>{s.part.categoryLabel} · còn {s.onHand} · {vnd(s.part.unitPriceVnd)}</Text>
               </View>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                 <Button label="−" tone="tinted" disabled={!parts[s.part.id]} onPress={() => bump(s, -1)} style={{ minWidth: 44 }} />
@@ -219,6 +219,7 @@ export function ReturnPartForm({ used, onSubmit }: { used: UsedPart[]; onSubmit:
       <Section title="Phụ tùng đã ghi cho ca" compact>
         {used.map((p) => (
           <Row key={p.id} onPress={() => { haptic.select(); setPicked(p); setQuantity('1'); }}>
+            <Text style={{ fontSize: 22 }}>{p.icon}</Text>
             <Text style={[t.body, { color: c.label, flex: 1 }]}>{p.name} × {p.quantity}</Text>
             {picked?.id === p.id ? <Text style={[t.headline, { color: c.tint }]}>✓</Text> : null}
           </Row>

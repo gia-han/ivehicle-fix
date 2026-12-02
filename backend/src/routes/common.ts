@@ -2,7 +2,8 @@
 import type { ServerResponse } from "node:http";
 import type { FastifyRequest } from "fastify";
 import { hashSignInCode, verifyAppleToken } from "../auth.ts";
-import { branches, packages, type ServiceClass } from "../catalog.ts";
+import { packages, type ServiceClass } from "../catalog.ts";
+import { listBranches } from "../branchHours.ts";
 import { ownerCancellable, staffCancellable } from "../rescueFlow.ts";
 import { sendWeb, HttpError, idParams, isStaff, isWarehouse, type JobRequest, jobStatusTitle, notFound, type Role, text, toPart, toUser, toVan, uuid, type Ctx } from "../core.ts";
 
@@ -96,7 +97,7 @@ export function commonRoutes(ctx: Ctx) {
   app.get("/catalog/packages", { schema: { querystring: { type: "object", properties: { serviceClass: { enum: ["motorbike", "electricMotorbike", "carAB", "carCD", "carSUV"] } } } } },
     async (request: FastifyRequest<{ Querystring: { serviceClass?: ServiceClass } }>) =>
       request.query.serviceClass ? packages.filter((p) => p.serviceClass === request.query.serviceClass) : packages);
-  app.get("/catalog/branches", async () => branches);
+  app.get("/catalog/branches", async () => listBranches(db, now()));
 
   app.get("/rescue/requests", { preHandler: authenticate, schema: { querystring: { type: "object", properties: { status: { enum: Object.keys(jobStatusTitle) } } } } },
     async (request: FastifyRequest<{ Querystring: { status?: string } }>) => {

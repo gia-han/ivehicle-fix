@@ -17,7 +17,7 @@ import type { Coords, Job, PhotoStage, StockItem } from '../types';
 type Form = 'decline' | 'arrive' | 'diagnose' | 'quote' | 'extra_quote' | 'unresolved' | 'parts' | 'return_part' | 'result' | 'payment';
 const FORM_TITLE: Record<Form, string> = {
   decline: 'Từ chối ca', arrive: 'Đã đến', diagnose: 'Chẩn đoán', quote: 'Báo giá', extra_quote: 'Báo giá bổ sung', unresolved: 'Không xử lý được',
-  parts: 'Phụ tùng đã dùng', return_part: 'Hoàn phụ tùng về xe', result: 'Bàn giao cho khách', payment: 'Thu tiền',
+  parts: 'Vật tư cứu hộ đã dùng', return_part: 'Hoàn vật tư về xe', result: 'Bàn giao cho khách', payment: 'Thu tiền',
 };
 const STAGE_LABEL: Record<PhotoStage, string> = { before: 'Hiện trạng', during: 'Hiện trường', after: 'Sau xử lý' };
 const QUOTE_STATUS: Record<string, string> = { proposed: 'chờ điều phối', sent: 'chờ khách', approved: 'khách đã duyệt', rejected: 'bị trả lại', superseded: 'đã thay' };
@@ -140,6 +140,8 @@ export function JobDetailScreen({ id, onBack }: { id: string; onBack: () => void
             </View>
             {HINT[job.status] ? <Text style={[t.body, { color: c.secondary, marginTop: 8 }]}>{HINT[job.status]}</Text> : null}
             {job.problem === 'accident' ? <Notice tone="danger">Va chạm: ưu tiên an toàn, nghe điều phối trước khi làm.</Notice> : null}
+            {job.garageRouting === 'no_open_garage' ? <Notice tone="warn">Chưa có gara đang mở gần vị trí; điều phối cần xác nhận phương án kéo xe thủ công.</Notice> : null}
+            {job.garageRouting === 'location_missing' ? <Notice tone="warn">Thiếu vị trí GPS để tìm gara đang mở; báo điều phối để xác nhận địa điểm.</Notice> : null}
             {queueNote ? <Notice tone="warn">{queueNote}</Notice> : null}
             {gpsWarn ? <Notice tone="warn">{gpsWarn}</Notice> : null}
             {sharing && tracking === 'foreground' ? <Notice tone="warn">Vị trí chỉ được gửi khi app đang mở. Cho phép &quot;Luôn luôn&quot; trong Cài đặt để gửi cả khi khoá máy.</Notice> : null}
@@ -172,8 +174,12 @@ export function JobDetailScreen({ id, onBack }: { id: string; onBack: () => void
             ) : <Section title="Chi phí"><Row label="Ước tính khi khách gọi" value={vnd(job.estimateVnd)} tabular /></Section>}
 
             {job.parts.length ? (
-              <Section title="Phụ tùng đã dùng">
-                {job.parts.map((p) => <Row key={p.id} label={`${p.name} × ${p.quantity}`} value={vnd(p.totalVnd)} tabular />)}
+              <Section title="Vật tư cứu hộ đã dùng">
+                {job.parts.map((p) => <Row key={p.id} tabular>
+                  <Text style={{ fontSize: 20 }}>{p.icon}</Text>
+                  <Text style={[t.body, { color: c.label, flex: 1 }]}>{p.name} × {p.quantity}</Text>
+                  <Text style={[t.body, { color: c.secondary }]}>{vnd(p.totalVnd)}</Text>
+                </Row>)}
                 <Row label="Cộng phụ tùng" value={vnd(job.partsTotalVnd)} tabular />
               </Section>
             ) : null}

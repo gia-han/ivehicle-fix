@@ -6,6 +6,9 @@ export type Propulsion = "gasoline" | "diesel" | "hybrid" | "electric";
 export type CarSegment = "ab" | "cd" | "suv";
 export type ServiceClass = "motorbike" | "electricMotorbike" | "carAB" | "carCD" | "carSUV";
 export type RescueProblem = "wontStart" | "battery" | "flatTire" | "outOfFuel" | "evDepleted" | "accident" | "towing" | "locked" | "other";
+export type OpeningInterval = [number, number];
+/** Vietnam weekday order: Sunday (0) through Saturday (6); interval values are minutes after midnight. */
+export type WeeklyHours = OpeningInterval[][];
 export const rescueProblems: RescueProblem[] = ["wontStart", "battery", "flatTire", "outOfFuel", "evDepleted", "accident", "towing", "locked", "other"];
 /** Customer-facing names, same wording as the iOS app's RescueProblem. */
 export const rescueProblemTitle: Record<RescueProblem, string> = {
@@ -16,7 +19,10 @@ export const rescueProblemTitle: Record<RescueProblem, string> = {
 /** Same wording as ServiceClass.title in the app. */
 export const serviceClassTitle: Record<ServiceClass, string> = { motorbike: "Xe máy xăng", electricMotorbike: "Xe máy điện", carAB: "Ô tô hạng A–B", carCD: "Ô tô hạng C–D", carSUV: "SUV & xe sang" };
 export interface ServicePackage { id: string; title: string; detail: string; priceVnd: number; serviceClass: ServiceClass }
-export interface Branch { id: string; name: string; address: string; openingHour: number; closingHour: number; latitude: number; longitude: number }
+export interface Branch {
+  id: string; name: string; address: string; openingHour: number; closingHour: number;
+  latitude: number; longitude: number; weeklyHours: WeeklyHours; hoursLabel?: string;
+}
 
 export function serviceClassOf(v: { vehicleType: VehicleType; propulsionType: Propulsion; carSegment?: CarSegment | null }): ServiceClass {
   if (v.vehicleType === "car") return ({ ab: "carAB", cd: "carCD", suv: "carSUV" } as const)[v.carSegment ?? "ab"];
@@ -49,18 +55,68 @@ export const packages: ServicePackage[] = [
   { id: "e-motorbike-check", title: "Kiểm tra định kỳ xe điện", detail: "Kiểm tra pin, động cơ, phanh, lốp và hệ thống điện. Chưa gồm phụ tùng thay thế (má phanh, lốp…).", priceVnd: 60_000, serviceClass: "electricMotorbike" },
 ];
 
-// shortcut: temporary branches near each district centre (may be ~3 km off); replace with real addresses
+const dailyHours = (openMinute: number, closeMinute: number): WeeklyHours =>
+  Array.from({ length: 7 }, (): OpeningInterval[] => [[openMinute, closeMinute]]);
+const mondayToSaturdayHours = (openMinute: number, closeMinute: number): WeeklyHours =>
+  Array.from({ length: 7 }, (_, day): OpeningInterval[] => day === 0 ? [] : [[openMinute, closeMinute]]);
+const weekdayHours = (openMinute: number, closeMinute: number, weekend: OpeningInterval[]): WeeklyHours =>
+  Array.from({ length: 7 }, (_, day): OpeningInterval[] =>
+    day === 0 || day === 6 ? weekend.map((interval) => [...interval] as OpeningInterval) : [[openMinute, closeMinute]]);
+
+// Demo branches near each district centre; schedules are initialized in the database and editable by admins.
 export const branches: Branch[] = [
-  { id: "q7", name: "iVehicle Quận 7", address: "Quận 7, TP.HCM", openingHour: 8, closingHour: 18, latitude: 10.7340, longitude: 106.7215 },
-  { id: "q10", name: "iVehicle Quận 10", address: "Quận 10, TP.HCM", openingHour: 8, closingHour: 18, latitude: 10.7726, longitude: 106.6680 },
-  { id: "binh-tan", name: "iVehicle Bình Tân", address: "Quận Bình Tân, TP.HCM", openingHour: 8, closingHour: 18, latitude: 10.7652, longitude: 106.6039 },
-  { id: "phu-nhuan", name: "iVehicle Phú Nhuận", address: "Quận Phú Nhuận, TP.HCM", openingHour: 8, closingHour: 18, latitude: 10.7995, longitude: 106.6804 },
-  { id: "thu-duc", name: "iVehicle Thủ Đức", address: "TP. Thủ Đức, TP.HCM", openingHour: 8, closingHour: 18, latitude: 10.8500, longitude: 106.7718 },
+  { id: "q7", name: "iVehicle Quận 7", address: "Quận 7, TP.HCM", openingHour: 8, closingHour: 20, latitude: 10.7340, longitude: 106.7215, weeklyHours: dailyHours(480, 1200) },
+  { id: "q10", name: "iVehicle Quận 10", address: "Quận 10, TP.HCM", openingHour: 0, closingHour: 24, latitude: 10.7726, longitude: 106.6680, weeklyHours: dailyHours(0, 1440) },
+  { id: "binh-tan", name: "iVehicle Bình Tân", address: "Quận Bình Tân, TP.HCM", openingHour: 8, closingHour: 18, latitude: 10.7652, longitude: 106.6039, weeklyHours: mondayToSaturdayHours(480, 1080) },
+  { id: "phu-nhuan", name: "iVehicle Phú Nhuận", address: "Quận Phú Nhuận, TP.HCM", openingHour: 7, closingHour: 22, latitude: 10.7995, longitude: 106.6804, weeklyHours: dailyHours(420, 1320) },
+  { id: "thu-duc", name: "iVehicle Thủ Đức", address: "TP. Thủ Đức, TP.HCM", openingHour: 9, closingHour: 21, latitude: 10.8500, longitude: 106.7718, weeklyHours: weekdayHours(540, 1260, [[480, 1320]]) },
 ];
 
 /** Vietnam has no DST, so local time is always UTC+7. */
 const vnOffsetHours = 7;
 export const vnHour = (date: Date) => (date.getUTCHours() + vnOffsetHours) % 24;
+function vnDayAndMinute(date: Date): { day: number; minute: number } {
+  const local = new Date(date.getTime() + vnOffsetHours * 60 * 60_000);
+  return { day: local.getUTCDay(), minute: local.getUTCHours() * 60 + local.getUTCMinutes() };
+}
+
+/** Returns the open periods effective on this Vietnam calendar day, including overnight periods from the previous day. */
+export function intervalsForDate(hours: WeeklyHours, date: Date): OpeningInterval[] {
+  const { day } = vnDayAndMinute(date), current = hours[day] ?? [], previous = hours[(day + 6) % 7] ?? [];
+  const intervals: OpeningInterval[] = [];
+  for (const [open, close] of current) {
+    if (open < close) intervals.push([open, close]);
+    else intervals.push([open, 1440]);
+  }
+  for (const [open, close] of previous) {
+    if (open > close && close > 0) intervals.push([0, close]);
+  }
+  return intervals.sort((a, b) => a[0] - b[0]);
+}
+
+export function isBranchOpenAt(hours: WeeklyHours, date: Date): boolean {
+  const { minute } = vnDayAndMinute(date);
+  return intervalsForDate(hours, date).some(([open, close]) => minute >= open && minute < close);
+}
+
+const clock = (minute: number) => `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
+export function branchHoursLabel(hours: WeeklyHours, date: Date): string {
+  const intervals = intervalsForDate(hours, date);
+  if (intervals.length === 0) return "Đóng cửa";
+  if (intervals.length === 1 && intervals[0]![0] === 0 && intervals[0]![1] === 1440) return "24/24";
+  return intervals.map(([open, close]) => `${clock(open)}–${clock(close)}`).join(", ");
+}
+
+export function branchWithHours(branch: Branch, weeklyHours: WeeklyHours, date: Date): Branch {
+  const intervals = intervalsForDate(weeklyHours, date);
+  return {
+    ...branch,
+    weeklyHours,
+    openingHour: intervals.length ? Math.floor(intervals[0]![0] / 60) : 0,
+    closingHour: intervals.length ? Math.ceil(intervals[intervals.length - 1]![1] / 60) : 0,
+    hoursLabel: branchHoursLabel(weeklyHours, date),
+  };
+}
 
 /** Night surcharge window 22:00–06:00 Vietnam time. */
 export const isAfterHours = (date: Date) => { const h = vnHour(date); return h >= 22 || h < 6; };
@@ -97,10 +153,16 @@ export function nearestBranch(latitude: number, longitude: number): { branch: Br
   return best!;
 }
 
+export function nearestOpenBranch(latitude: number, longitude: number, now = new Date(), availableBranches: Branch[] = branches): { branch: Branch; roadKm: number } | undefined {
+  const openBranches = availableBranches.filter((branch) => isBranchOpenAt(branch.weeklyHours, now));
+  const [best] = openBranches.map((branch) => ({ branch, roadKm: Math.ceil(straightLineKm(latitude, longitude, branch.latitude, branch.longitude) * roadFactor * 10) / 10 }))
+    .sort((a, b) => a.roadKm - b.roadKm);
+  return best;
+}
+
 /** A booking must start on the hour, inside opening hours (Vietnam time), in the future and within 30 days. */
 export function isBookableSlot(startsAt: Date, branch: Branch, now = new Date()): boolean {
-  const hour = vnHour(startsAt);
   return startsAt.getUTCMinutes() === 0 && startsAt.getUTCSeconds() === 0 && startsAt.getUTCMilliseconds() === 0
-    && hour >= branch.openingHour && hour < branch.closingHour
+    && isBranchOpenAt(branch.weeklyHours, startsAt)
     && startsAt > now && startsAt.getTime() - now.getTime() <= 30 * 86_400_000;
 }

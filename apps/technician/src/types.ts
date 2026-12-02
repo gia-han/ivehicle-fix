@@ -10,11 +10,12 @@ export type QuoteLine = { kind: QuoteLineKind; title: string; quantity: number; 
 export type Quote = { id: string; version: number; status: 'proposed' | 'sent' | 'approved' | 'rejected' | 'superseded'; lines: QuoteLine[]; totalVnd: number; note: string; decisionNote: string };
 export type Payment = { id: string; method: 'cash' | 'transfer'; amountVnd: number; reference: string; recordedAt: string; confirmedAt: string | null };
 export type PhotoStage = 'before' | 'during' | 'after';
+export type GarageRouting = 'not_required' | 'selected' | 'location_missing' | 'no_open_garage';
 
-export type UsedPart = { id: string; sku: string; name: string; quantity: number; unitPriceVnd: number; totalVnd: number };
+export type UsedPart = { id: string; sku: string; name: string; quantity: number; unitPriceVnd: number; totalVnd: number; icon: string };
 export type Job = {
   id: string; vehicleId: string; problem: Problem; status: JobStatus; estimateVnd: number; afterHours: boolean; distanceKm: number;
-  latitude: number | null; longitude: number | null; branch: { id: string; name: string } | null;
+  latitude: number | null; longitude: number | null; branch: { id: string; name: string } | null; garageRouting: GarageRouting;
   vehicle: { plateNumber: string; manufacturer: string; model: string };
   technician: { id: string; displayName: string } | null;
   rescueVehicle?: { name: string; plateNumber: string; latitude: number | null; longitude: number | null; locatedAt: string | null } | null;
@@ -37,7 +38,12 @@ export type Vehicle = {
   carSegment: 'ab' | 'cd' | 'suv' | null; odometer: number; isPrimary: boolean; serviceClass: string;
 };
 export type ServicePackage = { id: string; title: string; detail: string; priceVnd: number; serviceClass: string };
-export type Branch = { id: string; name: string; address: string; openingHour: number; closingHour: number; latitude: number; longitude: number };
+export type OpeningInterval = [number, number];
+export type WeeklyHours = OpeningInterval[][];
+export type Branch = {
+  id: string; name: string; address: string; openingHour: number; closingHour: number;
+  latitude: number; longitude: number; weeklyHours: WeeklyHours; hoursLabel?: string;
+};
 export type Booking = {
   id: string; code: string; vehicleId: string; packageId: string; branchId: string; startsAt: string;
   priceVnd: number; status: 'requested' | 'confirmed' | 'completed' | 'cancelled'; packageTitle: string; branchName: string; createdAt?: string;
@@ -87,7 +93,11 @@ export type Van = {
   id: string; name: string; plateNumber: string; technicianId: string | null; technicianName?: string | null;
   latitude: number | null; longitude: number | null; locatedAt?: string | null;
 };
-export type Part = { id: string; sku: string; name: string; unitPriceVnd: number };
+export type RescueItemCategory = 'battery' | 'tire' | 'fuel' | 'electrical' | 'towing' | 'safety' | 'tools' | 'general';
+export type Part = {
+  id: string; sku: string; name: string; unitPriceVnd: number; category: RescueItemCategory;
+  categoryLabel: string; skuPrefix: string; icon: string; qrValue: string;
+};
 export type StockItem = { part: Part; location: string; onHand: number };
 export type Coords = { latitude: number; longitude: number };
 // Ca trực (GET /duty): null = đang hết ca. Hết ca thì kèm danh sách xe còn trống để chọn khi vào ca.

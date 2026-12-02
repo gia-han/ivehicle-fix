@@ -68,7 +68,7 @@ Hiển thị xe đang chọn (đổi được xe), nút "Cứu hộ ngay" màu �
 Thêm, sửa, xoá xe. Cập nhật ODO (chỉ được tăng). Chọn xe chính. Xem sổ bảo dưỡng và nhắc lịch bảo dưỡng.
 
 ### A4. Tạo yêu cầu cứu hộ [Có]
-Chọn loại sự cố: không nổ máy, ắc quy, lốp xịt, hết nhiên liệu, hết pin EV, tai nạn, kéo xe, khoá xe, khác. Lấy vị trí, xem giá ước tính và ETA. Giá có phụ phí 22:00–06:00; kéo xe tính theo quãng đường tới chi nhánh gần nhất.
+Chọn loại sự cố: không nổ máy, ắc quy, lốp xịt, hết nhiên liệu, hết pin EV, tai nạn, kéo xe, khoá xe, khác. Lấy vị trí, xem giá ước tính và ETA. Giá có phụ phí 22:00–06:00; kéo xe tính theo quãng đường tới chi nhánh gần nhất đang mở. Mỗi chi nhánh có lịch theo từng ngày trong cơ sở dữ liệu (ngày nghỉ, nhiều khung giờ, qua đêm hoặc 24/24); quản trị viên cập nhật được lịch, và máy chủ dùng cùng lịch cho định tuyến lẫn đặt lịch.
 - [Thiếu] Đính kèm ảnh ngay lúc tạo yêu cầu. API ảnh đã có, nhưng hiện chỉ gửi được sau khi tạo.
 
 ### A5. Theo dõi ca cứu hộ [Có, thiếu một phần]
@@ -95,7 +95,7 @@ Gồm tin nhắn văn bản và ảnh, gắn theo từng ca. Chỉ nhắn đư�
 Tự giữ tiền của khách cần giấy phép trung gian thanh toán của Ngân hàng Nhà nước. Thay bằng tiền mặt, hoặc chuyển khoản do kỹ thuật viên ghi nhận. Nếu sau này cần thanh toán trong app, dùng cổng có sẵn (VNPay/MoMo) để cổng đó giữ tiền.
 
 ### A9. Có trong code, không có trong đặc tả cũ [Có]
-Đặt lịch dịch vụ (gói, chi nhánh, giờ), báo giá sửa chữa ngoài cứu hộ, trang Hoạt động, trợ lý iVehicle AI, hồ sơ và xoá tài khoản.
+Đặt lịch dịch vụ (gói, chi nhánh, giờ theo lịch mở cửa ngày đã chọn), báo giá sửa chữa ngoài cứu hộ, trang Hoạt động, trợ lý iVehicle AI, hồ sơ và xoá tài khoản.
 
 ---
 
@@ -117,13 +117,13 @@ Mở Apple Maps hoặc Google Maps. App gửi vị trí xe cứu hộ định k�
 Chẩn đoán gồm loại sự cố, khớp biển số, hướng xử lý (sửa tại chỗ · kéo xe · chuyển xưởng · ngoài phạm vi) và ghi chú an toàn. Báo giá gồm tiền công, phụ tùng, phí di chuyển và phí kéo xe; cần có ảnh "hiện trạng" trước khi gửi. Báo giá chuyển cho điều phối duyệt rồi mới tới khách. Có báo giá bổ sung khi đang sửa.
 
 ### B5. Sửa & Bàn giao [Có]
-Ghi phụ tùng đã dùng (trừ kho trên xe, không vượt báo giá), hoàn phụ tùng thừa, chụp ảnh "sau xử lý", bàn giao cho khách nghiệm thu, thu tiền.
+Ghi vật tư cứu hộ đã dùng bằng thao tác một chạm (mỗi lần trừ một đơn vị; máy chủ kiểm tra tồn và báo giá khách đã duyệt), hoàn vật tư không dùng về xe, chụp ảnh "sau xử lý", bàn giao cho khách nghiệm thu, thu tiền.
 
 ### B6. SOS cho kỹ thuật viên [Có]
 Phát cảnh báo khẩn tới điều phối kèm vị trí.
 
 ### B7. Kho trên xe [Có]
-Kỹ thuật viên xem tồn kho của xe mình lái.
+Kho tập trung vật tư cứu hộ; tên vật tư được tự phân nhóm, SKU tự sinh theo nhóm và có QR để in nhãn. Kỹ thuật viên xem tồn kho xe mình lái và ghi vật tư dùng trực tiếp từ danh sách có icon.
 
 ---
 

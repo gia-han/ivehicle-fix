@@ -25,7 +25,7 @@ For the Expo browser preview, local dev allows only `http://localhost:8081` and 
 - `POST /auth/dev { email, role? }` (`role`: `customer`, `staff`, `warehouse`, `technician`, `admin`): chỉ khi `ALLOW_DEV_LOGIN=true`, để dev/test. **Không bật ở production.**
 - Các API còn lại gửi `Authorization: Bearer <token>` (JWT HS256, 30 ngày).
 
-Vai trò: `customer` chỉ thấy xe của mình; `staff` (nhân viên gara, điều phối) xem mọi xe, tạo báo giá và giao việc cứu hộ; `warehouse` (thủ kho) quản lý phụ tùng và sổ kho, xem đội xe nhưng không thấy việc cứu hộ; `technician` (kỹ thuật viên hiện trường) chỉ thấy việc được giao cho mình; `admin` làm được mọi việc của `staff` và `warehouse`, quản lý tài khoản gara và xem nhật ký thao tác; `staff` chỉ xem tồn kho, không ghi sổ kho; chỉ chủ xe được duyệt báo giá.
+Vai trò: `customer` chỉ thấy xe của mình; `staff` (nhân viên gara, điều phối) xem mọi xe, tạo báo giá và giao việc cứu hộ; `warehouse` (thủ kho) quản lý vật tư cứu hộ và sổ kho, xem đội xe nhưng không thấy việc cứu hộ; `technician` (kỹ thuật viên hiện trường) chỉ thấy việc được giao cho mình; `admin` làm được mọi việc của `staff` và `warehouse`, quản lý tài khoản gara và xem nhật ký thao tác; `staff` chỉ xem tồn kho, không ghi sổ kho; chỉ chủ xe được duyệt báo giá.
 
 ## Một ứng dụng Expo, một API
 
@@ -46,7 +46,7 @@ Mỗi trang web giữ phiên đăng nhập riêng, nên một máy có thể m�
 | GET | `/health` | |
 | GET/PATCH/DELETE | `/me` | PATCH đổi `displayName` và/hoặc `phone` (`0`/`+84` + 9–10 số, `""` để xoá); DELETE xóa tài khoản cùng toàn bộ dữ liệu |
 | GET | `/catalog/packages?serviceClass=` | công khai |
-| GET | `/catalog/branches` | công khai |
+| GET | `/catalog/branches` | công khai; kèm lịch tuần `weeklyHours` (0=Chủ nhật, phút trong ngày) và `hoursLabel` hôm nay |
 | GET/POST | `/vehicles` | xe đầu tiên tự là xe chính |
 | PATCH | `/vehicles/:id` | `odometer` (chỉ tăng), `carSegment`, `isPrimary: true` |
 | DELETE | `/vehicles/:id` | |
@@ -54,10 +54,10 @@ Mỗi trang web giữ phiên đăng nhập riêng, nên một máy có thể m�
 | GET | `/vehicles/:id/expenses`, `/vehicles/:id/activities` | |
 | GET/POST | `/vehicles/:id/proposals` | POST chỉ `staff` |
 | POST | `/proposals/:id/decision` | `approved` / `declined`, một lần |
-| GET/POST | `/bookings` | giá lấy từ server; gói phải đúng loại xe; giờ tròn, trong giờ mở cửa, tương lai, ≤ 30 ngày |
+| GET/POST | `/bookings` | giá lấy từ server; gói phải đúng loại xe; giờ tròn, theo lịch DB của chi nhánh (ngày nghỉ, qua đêm, 24/24), tương lai, ≤ 30 ngày |
 | POST | `/bookings/:id/cancel` | |
 | POST | `/ai/chat` | iVehicle AI qua Google Gemini. Server thêm thông tin xe và bảng giá đúng phân khúc vào câu hỏi; tối đa `AI_HOURLY_LIMIT` câu/giờ/người; chỉ ghi số ký tự và token, không lưu nội dung |
-| POST | `/rescue/quote`, `/rescue/requests` | kéo xe: có `latitude/longitude` thì tự tính quãng đường tới chi nhánh gần nhất; phụ phí 22:00–06:00 |
+| POST | `/rescue/quote`, `/rescue/requests` | lỗi nhẹ xử lý tại chỗ, không gán gara; ca cần kéo chọn gara gần nhất đang mở theo GPS. Nếu thiếu GPS hoặc không có gara mở, khách được báo và điều phối nhận cảnh báo xử lý thủ công; phụ phí 22:00–06:00 |
 | GET | `/rescue/requests?status=`, `/rescue/requests/:id` | việc cứu hộ kèm dòng thời gian `events`; `technician.phone` và `customer.phone` chỉ có từ `assigned` tới `awaiting_acceptance`; khách thấy việc của mình, kỹ thuật viên thấy việc được giao, `staff` thấy tất cả |
 | GET | `/staff/technicians` | chỉ `staff`, để chọn người giao việc |
 | POST | `/rescue/requests/:id/assign { technicianId, note? }` | chỉ `staff`; giao hoặc đổi người khi việc chưa xuất phát. Thợ phải đang trong ca và không có việc mở khác (409), khoá dòng thợ để hai điều phối không gán trùng |
@@ -88,11 +88,12 @@ Mỗi trang web giữ phiên đăng nhập riêng, nên một máy có thể m�
 | POST | `/admin/users/:id/end-duty` | admin buộc kết thúc ca (ghi `audit_log`) |
 | GET, POST, DELETE | `/staff/push/key`, `/staff/push/subscriptions` | Web Push cho console (điều phối, admin) |
 | POST | `/rescue-vehicles/mine/location { latitude, longitude }` | kỹ thuật viên gửi vị trí xe; khách chỉ thấy khi việc đang `en_route`/`on_site` |
-| GET, POST | `/parts` | danh mục phụ tùng (`warehouse` thêm) |
+| GET, POST | `/parts` | danh mục vật tư cứu hộ (`warehouse` thêm); `sku` tùy chọn, server tự phân loại và sinh mã theo nhóm, trả icon và payload QR |
 | GET | `/stock?location=` | tồn kho theo kho (`branch:<id>` hoặc `van:<id>`); kỹ thuật viên chỉ thấy xe mình |
 | POST | `/stock/movements { partId, quantity, from?, to?, note? }` | chỉ `warehouse`: chỉ `to` = nhập, chỉ `from` = xuất hủy, cả hai = chuyển kho; không cho âm kho |
 | GET | `/stock/movements` | sổ kho 200 dòng gần nhất |
 | GET, POST | `/admin/users`, `/admin/users { email, displayName?, role }` | chỉ `admin`: tạo/đổi quyền tài khoản gara, trả mã đăng nhập một lần |
+| PUT | `/admin/branches/:branchId/hours { weeklyHours }` | chỉ `admin`; lưu lịch đủ 7 ngày với tối đa 8 khoảng `[phút_mở, phút_đóng]` mỗi ngày |
 | POST | `/admin/users/:id/revoke` | chỉ `admin`: thu hồi quyền (về khách), hủy mã, bỏ gán xe |
 | POST, DELETE | `/me/devices { token, environment }`, `/me/devices/:token` | iPhone đăng ký nhận thông báo đẩy sau khi đăng nhập (`sandbox` cho bản Xcode, `production` cho TestFlight/App Store), gỡ khi đăng xuất |
 | GET | `/staff/vehicles?q=` | `staff`: tìm xe khách theo biển số (bỏ qua dấu), email hoặc tên chủ; lịch sử, báo giá, bảo dưỡng dùng các route `/vehicles/:id/*` |
@@ -102,7 +103,9 @@ Mỗi trang web giữ phiên đăng nhập riêng, nên một máy có thể m�
 
 Trạng thái việc: `requested → assigned → en_route → on_site → completed` (hoặc `cancelled`). Mỗi lần đổi ghi một dòng vào `rescue_events` (ai, lúc nào, ghi chú) và một hoạt động cho chủ xe. Chuyển sai thứ tự trả 409.
 
-Kho là sổ cái chỉ thêm (`stock_movements`): tồn = tổng các dòng của một phụ tùng tại một kho; mọi thay đổi khóa dòng phụ tùng nên hai người không trừ trùng.
+Kho là sổ cái chỉ thêm (`stock_movements`): tồn = tổng các dòng của một vật tư tại một kho; mọi thay đổi khóa dòng vật tư nên hai người không trừ trùng. Khi `ALLOW_DEV_LOGIN=true` và danh mục chưa có dữ liệu, server chỉ seed demo một lần: 24 vật tư cứu hộ, 4 xe và tồn ở chi nhánh/xe. Không bật `ALLOW_DEV_LOGIN` trong production.
+
+Lịch mở cửa nằm trong `branch_opening_hours`, được khởi tạo bằng migration `014_branch_opening_hours.sql`; ngày dùng thứ tự Chủ nhật–Thứ bảy, thời gian là phút theo giờ Việt Nam. Khoảng qua nửa đêm được hỗ trợ; `0–1440` biểu diễn 24/24. Định tuyến kéo xe và xác nhận lịch bảo dưỡng đều đọc cùng dữ liệu này.
 
 Lỗi trả `{ "error": "<thông báo tiếng Việt>" }` với mã 400/401/403/404/409/422.
 
@@ -131,7 +134,7 @@ Lưu tài liệu xe (signed URL); app kỹ thuật viên chưa có thông báo �
 
 - Kỹ thuật viên vào ca bằng cách chọn một xe đang trống; điều phối vào ca không cần xe. Chỉ người trong ca mới được giao việc.
 - Cảnh báo tới người trực (tạm thời: điều phối/admin đang trong ca; không ai thì admin), qua SSE trên console đang mở và Web Push:
-  yêu cầu chờ gán quá `UNASSIGNED_ALERT_AFTER_MIN`; thợ từ chối; quá hạn nhận; SOS; yêu cầu mới khi không có thợ nào trong ca.
+  yêu cầu chờ gán quá `UNASSIGNED_ALERT_AFTER_MIN`; thợ từ chối; quá hạn nhận; SOS; yêu cầu mới khi không có thợ nào trong ca; ca cần kéo nhưng thiếu GPS hoặc không có gara đang mở gần đó.
   Chưa ai xử lý sau `ESCALATE_TO_ADMIN_AFTER_MIN` (10 phút) thì báo admin. Vị trí xe cũ hơn `STALE_LOCATION_MIN` (15 phút) bị đánh dấu khi chọn thợ. Nhật ký ở bảng `dispatch_alerts`, mỗi mốc gửi một lần.
 - Bật Web Push: `npx web-push generate-vapid-keys`, điền `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` (mailto:) trong `.env`,
   rồi bấm "Bật thông báo trên máy này" trên console. Cần HTTPS (hoặc localhost); iPhone phải thêm console ra Màn hình chính.

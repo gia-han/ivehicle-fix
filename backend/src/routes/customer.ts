@@ -2,8 +2,9 @@
 import { randomInt } from "node:crypto";
 import type { FastifyRequest } from "fastify";
 import { AIUnavailable, assistantRules, type ChatTurn } from "../ai.ts";
-import type { Row } from "../db.ts";
-import { branches, isAfterHours, isBookableSlot, nearestBranch, needsTowing, packages, rescueEstimate, rescueProblemTitle, type RescueProblem, serviceClassOf, serviceClassTitle } from "../catalog.ts";
+import type { Queryable, Row } from "../db.ts";
+import { isAfterHours, isBookableSlot, nearestOpenBranch, needsTowing, packages, rescueEstimate, rescueProblemTitle, type RescueProblem, serviceClassOf, serviceClassTitle } from "../catalog.ts";
+import { getBranch, listBranches } from "../branchHours.ts";
 import { HttpError, idParams, isStaff, type JobRequest, notFound, rescueBody, text, toBooking, toMaintenance, toVehicle, type User, uuid, vnd, type Ctx } from "../core.ts";
 
 export function customerRoutes(ctx: Ctx) {
@@ -134,7 +135,7 @@ export function customerRoutes(ctx: Ctx) {
         if (!pkg) throw new HttpError(422, "Gói dịch vụ không tồn tại");
         const serviceClass = serviceClassOf({ vehicleType: vehicle.vehicle_type, propulsionType: vehicle.propulsion_type, carSegment: vehicle.car_segment });
         if (pkg.serviceClass !== serviceClass) throw new HttpError(422, "Gói dịch vụ không dành cho loại xe này");
-        const branch = branches.find((x) => x.id === b.branchId);
+        const branch = await getBranch(tx, b.branchId, now());
         if (!branch) throw new HttpError(422, "Chi nhánh không tồn tại");
         const startsAt = new Date(b.startsAt);
         if (!isBookableSlot(startsAt, branch, now())) throw new HttpError(422, "Khung giờ không hợp lệ");
@@ -163,32 +164,42 @@ export function customerRoutes(ctx: Ctx) {
   });
 
   // --- rescue ---
-  function quote(vehicle: Row, body: { problem: RescueProblem; latitude?: number; longitude?: number; distanceKm?: number }) {
+  async function quote(queryable: Queryable, vehicle: Row, body: { problem: RescueProblem; latitude?: number; longitude?: number; distanceKm?: number }) {
+    const requestedAt = now();
     const located = body.latitude !== undefined && body.longitude !== undefined;
     const towing = needsTowing(body.problem);
-    const nearest = towing && located ? nearestBranch(body.latitude!, body.longitude!) : undefined;
+    const availableBranches = towing && located ? await listBranches(queryable, requestedAt) : [];
+    const nearest = towing && located ? nearestOpenBranch(body.latitude!, body.longitude!, requestedAt, availableBranches) : undefined;
     const distanceKm = towing ? (nearest?.roadKm ?? body.distanceKm ?? 0) : 0;
-    const afterHours = isAfterHours(now());
-    return { estimateVnd: rescueEstimate({ distanceKm, vehicleType: vehicle.vehicle_type, problem: body.problem, afterHours }), afterHours, distanceKm, branch: nearest?.branch ?? null };
+    const afterHours = isAfterHours(requestedAt);
+    const garageRouting = !towing ? "not_required" : !located ? "location_missing" : !nearest ? "no_open_garage" : "selected";
+    return { estimateVnd: rescueEstimate({ distanceKm, vehicleType: vehicle.vehicle_type, problem: body.problem, afterHours }), afterHours, distanceKm, branch: nearest?.branch ?? null, garageRouting };
   }
 
   app.post("/rescue/quote", { preHandler: authenticate, schema: { body: rescueBody } }, async (request: FastifyRequest<{ Body: { vehicleId: string; problem: RescueProblem; latitude?: number; longitude?: number; distanceKm?: number } }>) =>
-    quote(await vehicleFor(request.user, request.body.vehicleId), request.body));
+    quote(db, await vehicleFor(request.user, request.body.vehicleId), request.body));
 
   app.post("/rescue/requests", { preHandler: authenticate, schema: { body: rescueBody } }, async (request: FastifyRequest<{ Body: { vehicleId: string; problem: RescueProblem; latitude?: number; longitude?: number; distanceKm?: number } }>, reply) => {
     const b = request.body;
     const created = await db.transaction(async (tx) => {
       const vehicle = await vehicleFor(request.user, b.vehicleId, tx);
       if (vehicle.owner_id !== request.user.id) throw notFound();
-      const q = quote(vehicle, b);
+      const q = await quote(tx, vehicle, b);
       const { rows } = await tx.query(
         "insert into rescue_requests (vehicle_id, problem, latitude, longitude, branch_id, distance_m, after_hours, estimate_vnd, created_at, updated_at) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9) returning id, status, created_at",
         [vehicle.id, b.problem, b.latitude ?? null, b.longitude ?? null, q.branch?.id ?? null, Math.round(q.distanceKm * 1000), q.afterHours, q.estimateVnd, now()]);
       await tx.query("insert into rescue_events (job_id, status, actor_id, occurred_at) values ($1, 'requested', $2, $3)", [rows[0]!.id, request.user.id, now()]);
-      await logActivity(tx, vehicle.id, "rescue", "Yêu cầu cứu hộ", q.branch ? `${rescueProblemTitle[b.problem]} · kéo về ${q.branch.name}` : rescueProblemTitle[b.problem]);
+      const detail = q.branch ? `${rescueProblemTitle[b.problem]} · kéo về ${q.branch.name}`
+        : q.garageRouting === "no_open_garage" ? `${rescueProblemTitle[b.problem]} · không có gara mở cửa gần vị trí`
+          : rescueProblemTitle[b.problem];
+      await logActivity(tx, vehicle.id, "rescue", "Yêu cầu cứu hộ", detail);
       return jobJSON(await jobRow(request.user, rows[0]!.id, tx), request.user, tx);
     });
     jobChanged.emit("job", created.id);
+    if (created.garageRouting === "location_missing" || created.garageRouting === "no_open_garage") {
+      const reason = created.garageRouting === "no_open_garage" ? "không có gara đang mở gần vị trí" : "chưa có GPS khách hàng";
+      await raiseAlert({ key: `garage_unavailable:${created.id}`, kind: "garage_unavailable", jobId: created.id, text: `${created.vehicle.plateNumber}: yêu cầu cần kéo xe nhưng ${reason}; cần điều phối xử lý thủ công` });
+    }
     // Không có kỹ thuật viên nào trong ca: báo người trực ngay, không chờ đủ mốc "chưa được gán". Khách không thấy gì khác.
     const onShift = (await db.query("select 1 from users where role = 'technician' and on_duty_since is not null limit 1")).rows.length;
     if (!onShift) await raiseAlert({ key: `no_technician:${created.id}`, kind: "no_technician", jobId: created.id, text: `${created.vehicle.plateNumber}: có yêu cầu cứu hộ mới nhưng không có kỹ thuật viên nào trong ca` });
@@ -254,6 +265,7 @@ export function customerRoutes(ctx: Ctx) {
       db.query("select kind, title, detail, occurred_at from activities where vehicle_id = $1 order by occurred_at desc, seq desc limit 8", [vehicle.id]),
     ]);
     const today = now();
+    const branchSchedules = await listBranches(db, today);
     const serviceClass = serviceClassOf({ vehicleType: vehicle.vehicle_type, propulsionType: vehicle.propulsion_type, carSegment: vehicle.car_segment });
     const vnd = (n: number) => `${n.toLocaleString("vi-VN")} đ`;
     const lines = [
@@ -272,7 +284,7 @@ export function customerRoutes(ctx: Ctx) {
       "BẢNG GIÁ GÓI DỊCH VỤ (tham khảo, chưa kiểm tra xe):",
       ...packages.filter((p) => p.serviceClass === serviceClass).map((p) => `- ${p.title}: ${vnd(p.priceVnd)}. ${p.detail}`),
       "CỨU HỘ (TP.HCM): ô tô kéo xe 550.000 đ cho 10 km đầu, sau đó 25.000 đ/km; kích bình 200.000 đ; vá lốp 250.000 đ; mở khóa 425.000 đ. Xe máy: 75.000 đ di chuyển + vá lốp 75.000 đ / kích bình 100.000 đ; kéo 175.000 đ cho 5 km đầu, sau đó 15.000 đ/km. Phụ phí 22:00–06:00: +200.000 đ ô tô, +100.000 đ xe máy.",
-      `CHI NHÁNH: ${branches.map((b) => b.name).join(", ")} (giờ mở cửa 8:00–18:00).`,
+      `CHI NHÁNH / GIỜ HÔM NAY: ${branchSchedules.map((branch) => `${branch.name}: ${branch.hoursLabel}`).join("; ")}.`,
     ];
     return lines.join("\n");
   }
