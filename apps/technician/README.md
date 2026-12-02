@@ -1,6 +1,6 @@
-# App kỹ thuật viên iVehicle
+# Ứng dụng iVehicle (Expo)
 
-React Native (Expo SDK 58, TypeScript), giao diện theo HIG của Apple. App nối thẳng vào **API dùng chung** ở `../../backend` (cổng 8080), dùng đúng các route kỹ thuật viên. App không chạy và không cần backend riêng; backend mẫu ở thư mục gốc repo clone `ivehicle-backend` là một thiết kế khác và app không dùng tới.
+React Native (Expo SDK 58, TypeScript), một app native đa vai trò dùng **API và cơ sở dữ liệu chung** trong `../../backend` (cổng 8080). App hiện có workspace kỹ thuật viên, khách hàng, điều phối, kho và quản trị; quyền thật do backend quyết định. Không chạy backend riêng. Repo `ivehicle-backend` không được app này sử dụng.
 
 ## Chạy
 
@@ -13,7 +13,7 @@ npm run check:backend
 npm run web
 ```
 
-App mặc định gọi `http://localhost:8080`; nếu API ở máy khác, đặt `$env:EXPO_PUBLIC_API_URL` thành URL của API trước khi chạy Expo.
+Trên iOS Simulator và web, app mặc định gọi `http://localhost:8080`. Trên Android Emulator, app tự dùng `http://10.0.2.2:8080` để truy cập backend trên máy Windows. Với điện thoại thật hoặc API ở máy khác, đặt `$env:EXPO_PUBLIC_API_URL` thành URL/IP phù hợp trước khi chạy Expo.
 
 ```bash
 npm install
@@ -21,35 +21,68 @@ npm run check:backend                      # chỉ đọc: /health và /catalog/
 EXPO_PUBLIC_API_URL=http://<IP máy dev>:8080 npx expo start --ios
 ```
 
-- Mặc định app gọi `http://localhost:8080` (đủ cho iOS Simulator). Máy thật không gọi được `localhost` của máy dev nên phải đặt IP máy dev hoặc địa chỉ server đã triển khai.
-- Đăng nhập bằng **email và mã một lần** do quản trị viên gara cấp (`POST /auth/code`; mã hiệu lực 24 giờ, dùng một lần, sai 5 lần thì huỷ). Tài khoản phải có vai trò `technician` và được gán một xe cứu hộ.
-- `EXPO_PUBLIC_DEV_EMAIL` / `EXPO_PUBLIC_DEV_CODE` điền sẵn form đăng nhập khi phát triển. Đừng đặt mã thật vào tệp nào được commit.
+- Máy thật không gọi được `localhost` của máy dev; dùng IP LAN của máy dev hoặc URL server.
+- iOS khách hàng: **Sign in with Apple** (`POST /auth/apple`); bundle ID phải khớp `APPLE_BUNDLE_ID` phía backend.
+- Nhân viên gara: email và mã đăng nhập một lần do quản trị viên cấp (`POST /auth/code`).
+- Đăng nhập/đổi vai trò demo chỉ hiện khi `/health` trả `devLogin: true` (backend `ALLOW_DEV_LOGIN=true`). Không bật trên production; không có lựa chọn vai trò ở môi trường production.
+- Android khách hàng chưa có phương thức đăng nhập production; hiện đăng nhập được bằng chế độ demo khi backend bật dev login. Không dùng mã demo thay cho xác thực thật.
+- `EXPO_PUBLIC_DEV_EMAIL` / `EXPO_PUBLIC_DEV_CODE` chỉ điền sẵn form nhân viên khi phát triển. Đừng đặt mã thật trong tệp được commit.
 
-## Luồng làm việc
+## Android Emulator trên Windows
 
-Backend quyết định trạng thái: `assigned → en_route → on_site → quote_review → quote_sent → in_progress → awaiting_acceptance → completed` (có nhánh `unresolved`/`cancelled`), chuyển sai thứ tự trả 409.
+1. Cài Android Studio, rồi trong SDK Manager cài Android SDK Platform-Tools và Android Emulator.
+2. Trong Device Manager tạo Android Virtual Device (AVD), tải system image và khởi động AVD ít nhất một lần.
+3. Trong VS Code Settings tìm `Emulator Configuration` → `Emulator Path Windows` và điền thư mục emulator, thường là:
+
+   `C:\Users\<WindowsUser>\AppData\Local\Android\Sdk\emulator`
+
+   Có thể kiểm tra bằng PowerShell:
+
+   ```powershell
+   & "$env:LOCALAPPDATA\Android\Sdk\emulator\emulator.exe" -list-avds
+   ```
+
+4. Chạy backend, mở AVD bằng extension, rồi từ `apps/technician/` chạy `npm run android`. Lần đầu Android/Gradle có thể cần tải thêm SDK components.
+
+## Workspace và luồng làm việc
+
+| Vai trò | Chức năng hiện có trong app |
+|---|---|
+| Khách hàng | Quản lý xe, gửi cứu hộ, theo dõi trạng thái/báo giá, nghiệm thu/đánh giá, đặt lịch dịch vụ |
+| Kỹ thuật viên | Nhận ca, chẩn đoán, báo giá, ghi phụ tùng/thanh toán, chia sẻ vị trí và gửi SOS |
+| Điều phối | Hàng đợi và sơ đồ vị trí, giao/đổi kỹ thuật viên, xử lý SOS, lịch hẹn, hồ sơ xe, đội xe và quyết định cứu hộ thay khách |
+| Kho | Tồn kho theo chi nhánh/xe, cảnh báo sắp hết, nhập/chuyển/xuất hủy, tạo phụ tùng và sổ giao dịch |
+| Quản trị | Toàn bộ workspace điều phối/kho, tổng quan, tài khoản/mã đăng nhập, thu hồi quyền, nhật ký kiểm toán và đối soát khoản thu |
+
+Settings chỉ cho chuyển vai trò demo khi backend bật dev login.
+Khi GPS không sẵn sàng, tọa độ ngẫu nhiên chỉ được dùng nếu `/health` xác nhận `devLogin: true`; app hiển thị cảnh báo “tọa độ demo”. Backend production không bật dev login thì app yêu cầu vị trí GPS thật.
+
+Backend quyết định trạng thái: `requested → assigned → en_route → on_site → quote_review → quote_sent → in_progress → awaiting_acceptance → completed` (có nhánh từ chối, hết hạn nhận ca, `unresolved` và `cancelled`); chuyển sai thứ tự trả 409.
 
 | Trạng thái | Việc làm được trong app | API |
 |---|---|---|
-| `assigned` | Nhận hoặc trả ca | `POST /rescue/requests/:id/accept`, `POST .../decline` |
-| `en_route` | Cập nhật vị trí, tới nơi và ghi nhận hiện trường | `POST .../status`, `POST .../photos`, `POST /rescue-vehicles/mine/location` |
-| `on_site` / `in_progress` | Chẩn đoán, gửi báo giá, ghi phụ tùng và kết quả | `POST .../diagnosis`, `POST .../quote`, `GET /stock`, `POST .../parts`, `POST .../result` |
-| `awaiting_acceptance` | Chờ khách nghiệm thu; trạng thái cuối do backend xác nhận | `POST .../acceptance` (khách hàng) |
+| `assigned` | Nhận ca hoặc từ chối kèm lý do | `POST .../accept`, `POST .../decline` |
+| `en_route` / `on_site` | Dẫn đường, chia sẻ vị trí, chụp ảnh hiện trạng, chẩn đoán | `POST .../status`, `POST .../photos`, `POST .../diagnosis` |
+| `quote_review` / `quote_sent` | Chờ điều phối duyệt rồi chờ khách quyết định báo giá | `POST .../quote` |
+| `in_progress` | Ghi phụ tùng từ kho xe, hoàn phụ tùng, báo giá bổ sung, chụp ảnh sau xử lý và bàn giao | `POST .../parts`, `POST .../parts/return`, `POST .../result` |
+| `awaiting_acceptance` | Ghi nhận khoản đã thu; khách nghiệm thu hoặc báo còn vấn đề | `POST .../payments`; khách gọi `POST .../acceptance` |
 
-Danh sách ca: `GET /rescue/requests` (kỹ thuật viên chỉ thấy ca được giao), làm mới mỗi 5 giây và khi kéo xuống. Xe của bạn: `GET /rescue-vehicles`.
+Kỹ thuật viên chỉ thấy ca được giao. App còn có vào/ra ca, xem tồn kho xe và gửi SOS tới điều phối. Phụ tùng không vượt phần phụ tùng trong báo giá đã duyệt; ảnh hiện trạng/sau xử lý là điều kiện cho báo giá/bàn giao.
 
-## Giới hạn của API sẵn có (app không giả lập)
+## Giới hạn hiện tại
 
-- Không có thao tác **từ chối ca**: muốn từ chối thì gọi điều phối, nên app không có nút đó.
-- Không có báo giá, duyệt chi phí, nghiệm thu hay thu tiền: `estimateVnd` do server tính từ quãng đường tới chi nhánh, app chỉ hiển thị cùng phụ tùng đã dùng.
-- Realtime của server là SSE (`GET /rescue/stream`); React Native không có `EventSource`, nên app hỏi lại mỗi 5 giây. Thay bằng `react-native-sse` khi cần tiết kiệm pin.
-- Thông báo đẩy (`POST /me/devices`) cần token APNs, chỉ có ở bản build riêng (không có trong Expo Go).
+- Đây chưa phải bản production hoàn chỉnh: Android chưa có đăng nhập khách production; một số luồng khách hàng từ SwiftUI cũ như iVehicle AI, OCR và hồ sơ xe nâng cao chưa được port hết.
+- Sign in with Apple cần capability Apple và bundle ID `com.ivehicle.customer`; chỉ xác minh được khi build native và cấu hình đúng backend.
+- App hiện làm mới workspace gara định kỳ mỗi 15 giây; chưa kết nối SSE trực tiếp. Thông báo Web Push hiện chỉ dành cho console web; app Expo chưa đăng ký APNs để nhận push khi chạy nền.
+- Chưa có nhắn tin khách–kỹ thuật viên.
+- Thanh toán chỉ ghi nhận tiền mặt/chuyển khoản tại chỗ, chưa tích hợp cổng thanh toán.
+- Cần build native và kiểm tra quyền GPS/camera, APNs, VoiceOver, Dynamic Type, Dark Mode, mạng yếu và luồng đăng xuất trên thiết bị thật.
 - Ảnh tối đa 5 MB và 20 ảnh mỗi ca (giới hạn của server).
 
 ## Kiểm thử
 
 ```bash
-npm test          # 22 test: bảng nút theo trạng thái, kiểm tra số lượng, hợp đồng với API (đường dẫn, nội dung, lỗi, ảnh)
+npm test          # tests logic, GPS demo fallback và hợp đồng API
 npm run typecheck
 ```
 

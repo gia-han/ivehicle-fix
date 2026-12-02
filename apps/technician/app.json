@@ -1,23 +1,24 @@
 {
   "expo": {
-    "name": "iVehicle Kỹ thuật viên",
-    "slug": "ivehicle-technician",
-    "scheme": "ivehicle-technician",
+    "name": "iVehicle",
+    "slug": "ivehicle",
+    "scheme": "ivehicle",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
     "ios": {
-      "bundleIdentifier": "com.ivehicle.technician",
+      "bundleIdentifier": "com.ivehicle.customer",
       "buildNumber": "1",
       "supportsTablet": false,
+      "usesAppleSignIn": true,
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
         "CFBundleDevelopmentRegion": "vi"
       }
     },
     "android": {
-      "package": "com.ivehicle.technician",
+      "package": "com.ivehicle.customer",
       "versionCode": 1,
       "adaptiveIcon": {
         "backgroundColor": "#1D4ED8",

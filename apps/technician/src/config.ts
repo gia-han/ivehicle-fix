@@ -1,7 +1,12 @@
 import Constants from 'expo-constants';
+import { Platform } from 'react-native';
 
-// Địa chỉ máy chủ. Bản phát hành phải dùng HTTPS: mã đăng nhập và phiên đi qua đường này, và iOS chặn HTTP thường (ATS).
-export const BASE = process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:8080';
+// Android Emulator reaches the host through 10.0.2.2; localhost is the emulator itself.
+export const defaultApiUrl = (platform: typeof Platform.OS): string =>
+  platform === 'android' ? 'http://10.0.2.2:8080' : 'http://localhost:8080';
+
+// Bản phát hành phải dùng HTTPS: mã đăng nhập và phiên đi qua đường này, và iOS chặn HTTP thường (ATS).
+export const BASE = process.env.EXPO_PUBLIC_API_URL ?? defaultApiUrl(Platform.OS);
 
 const isLocalHost = (url: string) => /^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:|\/|$)/i.test(url);
 const isPlaceholder = (url: string) => /REPLACE-WITH/i.test(url);

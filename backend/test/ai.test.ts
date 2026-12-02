@@ -37,7 +37,15 @@ test("gemini: a hanging model is skipped after the timeout, without a retry", as
     if (model === "slow") return new Promise<Response>((_, reject) => init.signal!.addEventListener("abort", () => reject(init.signal!.reason)));
     return answer("OK");
   }) as typeof fetch;
-  const reply = await gemini("k", ["slow", "fast"], fake, 50)("r", [{ role: "user", text: "x" }]);
-  assert.equal(reply.model, "fast");
-  assert.deepEqual(calls, ["slow", "fast"]);
+  let guardTimer: ReturnType<typeof setTimeout> | undefined;
+  const guard = new Promise<never>((_, reject) => {
+    guardTimer = setTimeout(() => reject(new Error("The abort timeout did not fire")), 1_000);
+  });
+  try {
+    const reply = await Promise.race([gemini("k", ["slow", "fast"], fake, 50)("r", [{ role: "user", text: "x" }]), guard]);
+    assert.equal(reply.model, "fast");
+    assert.deepEqual(calls, ["slow", "fast"]);
+  } finally {
+    if (guardTimer) clearTimeout(guardTimer);
+  }
 });

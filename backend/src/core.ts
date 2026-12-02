@@ -24,6 +24,7 @@ export interface AppOptions {
   escalateToAdminAfterMin?: number | null; // ghi đè dutyConfig (test); undefined: dùng ESCALATE_TO_ADMIN_AFTER_MIN
   aiHourlyLimit?: number;
   trustProxy?: boolean;        // sau proxy (Render): lấy IP thật từ X-Forwarded-For để giới hạn đăng nhập theo IP
+  webOrigins?: string[];       // origins chính xác được phép gọi API từ browser; không dùng wildcard
   testLogin?: { email: string; code: string }; // chỉ để thử nhanh: một tài khoản gara đăng nhập bằng mã cố định. Không dùng khi chạy thật.
   logger?: boolean;
 }

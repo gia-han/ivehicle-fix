@@ -6,6 +6,9 @@ import { api, setOnUnauthorized, setToken } from './src/api';
 import { Jobs } from './src/screens/Jobs';
 import { JobDetailScreen } from './src/screens/JobDetail';
 import { Login } from './src/screens/Login';
+import { CustomerWorkspace } from './src/screens/CustomerWorkspace';
+import { GarageWorkspace } from './src/screens/GarageWorkspace';
+import { Settings } from './src/screens/Settings';
 import { clearToken, loadToken, saveToken } from './src/storage';
 import type { User } from './src/types';
 import { c, t } from './src/theme';
@@ -16,10 +19,15 @@ export default function App() {
   const [ready, setReady] = useState(false);
   const [me, setMe] = useState<User | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
 
   const logout = useCallback(() => {
-    setToken(null); setMe(null); setOpenId(null);
+    setToken(null); setMe(null); setOpenId(null); setSettingsOpen(false);
     void clearToken();
+  }, []);
+
+  const signedIn = useCallback((token: string, user: User) => {
+    setToken(token); void saveToken(token); setMe(user); setOpenId(null); setSettingsOpen(false);
   }, []);
 
   useEffect(() => {
@@ -28,7 +36,7 @@ export default function App() {
       const t = await loadToken();
       if (t) {
         setToken(t);
-        try { const p = await api.me(); if (p.role === 'technician') setMe(p); else logout(); } catch { /* 401 đã gọi logout; mất mạng thì về màn đăng nhập */ }
+        try { setMe(await api.me()); } catch { /* 401 đã gọi logout; mất mạng thì về màn đăng nhập */ }
       }
       setReady(true);
     })();
@@ -49,11 +57,17 @@ export default function App() {
     <SafeAreaProvider>
       <StatusBar style="auto" />
       {!me ? (
-        <Login onLogin={(token, u) => { setToken(token); void saveToken(token); setMe(u); }} />
-      ) : openId ? (
+        <Login onLogin={signedIn} />
+      ) : settingsOpen ? (
+        <Settings user={me} onBack={() => setSettingsOpen(false)} onLogout={logout} onSessionChange={signedIn} />
+      ) : me.role === 'customer' ? (
+        <CustomerWorkspace user={me} onSettings={() => setSettingsOpen(true)} />
+      ) : me.role === 'technician' && openId ? (
         <JobDetailScreen id={openId} onBack={() => setOpenId(null)} />
+      ) : me.role === 'technician' ? (
+        <Jobs onOpen={setOpenId} onSettings={() => setSettingsOpen(true)} />
       ) : (
-        <Jobs onOpen={setOpenId} onLogout={logout} />
+        <GarageWorkspace user={me} onSettings={() => setSettingsOpen(true)} />
       )}
     </SafeAreaProvider>
     </ErrorBoundary>

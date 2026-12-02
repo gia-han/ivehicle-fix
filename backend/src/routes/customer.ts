@@ -1,4 +1,4 @@
-// Customer app (iOS): vehicles and their records, repair quote decisions, bookings, requesting rescue, iVehicle AI.
+// Customer workspace: vehicles and their records, repair quote decisions, bookings, requesting rescue, iVehicle AI.
 import { randomInt } from "node:crypto";
 import type { FastifyRequest } from "fastify";
 import { AIUnavailable, assistantRules, type ChatTurn } from "../ai.ts";

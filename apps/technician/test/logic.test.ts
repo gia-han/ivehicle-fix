@@ -9,7 +9,7 @@ vi.mock('react-native', () => ({ Platform: { OS: 'ios' } }));
 
 import { OPEN_STATUSES, SHARE_LOCATION_STATUSES, actionsFor, needsMe, parseVnd, validateQuantity, normalizePhone } from '../src/actions';
 import { ApiError, api, authHeaders, photoSource, setOnUnauthorized, setToken } from '../src/api';
-import { baseProblem } from '../src/config';
+import { baseProblem, defaultApiUrl } from '../src/config';
 import { ARRIVAL_RADIUS_M, directionsUrl, distanceMeters } from '../src/geo';
 import { HINT, PROBLEM_LABEL, STATUS_LABEL } from '../src/labels';
 import { MAX_PENDING, enqueue, type Pending } from '../src/offline';
@@ -118,6 +118,24 @@ describe('API client', () => {
     expect(JSON.parse(init!.body as string)).toEqual({ email: 'ktv@garage.vn', code: 'ABCD234567' });
     expect((init!.headers as Record<string, string>).authorization).toBeUndefined();
   });
+  test('Sign in with Apple gửi identity token tới API chung, không dùng token phiên cũ', async () => {
+    const fn = mock(200, { token: 'apple-session', user: { id: 'customer', email: 'c@x.vn', displayName: 'C', role: 'customer' } });
+    setToken(null);
+    await api.appleLogin('apple-identity-token', 'Customer Name');
+    const [url, init] = fn.mock.calls[0]!;
+    expect(url).toMatch(/\/auth\/apple$/);
+    expect(JSON.parse(init!.body as string)).toEqual({ identityToken: 'apple-identity-token', displayName: 'Customer Name' });
+    expect((init!.headers as Record<string, string>).authorization).toBeUndefined();
+  });
+  test('chọn vai trò demo gửi yêu cầu qua endpoint dev có kiểm soát ở backend', async () => {
+    mock(200, { ok: true, devLogin: true });
+    expect(await api.health()).toEqual({ ok: true, devLogin: true });
+    const devFetch = mock(200, { token: 'demo', user: { id: 'u', email: 'demo@x.vn', displayName: 'Demo', role: 'warehouse' } });
+    await api.devLogin(' Demo@X.VN ', 'warehouse');
+    const [devUrl, devInit] = devFetch.mock.calls[0]!;
+    expect(devUrl).toMatch(/\/auth\/dev$/);
+    expect(JSON.parse(devInit!.body as string)).toEqual({ email: 'demo@x.vn', role: 'warehouse' });
+  });
   test('lỗi của backend là chuỗi tiếng Việt trong { error }', async () => {
     mock(409, { error: 'Chỉ ghi phụ tùng khi đã tới nơi' });
     await expect(api.addPart('j', 'p', 1)).rejects.toMatchObject({ status: 409, message: 'Chỉ ghi phụ tùng khi đã tới nơi' });
@@ -159,6 +177,81 @@ describe('API client', () => {
     ]);
     expect(fn.mock.calls[0]![1]!.headers).toMatchObject({ authorization: 'Bearer tk' });
   });
+  test('API hợp nhất gửi xe, đặt lịch, cứu hộ và nhập kho theo hợp đồng backend', async () => {
+    const fn = mock(200, {});
+    await api.createVehicle({
+      plateNumber: '51A-12345', manufacturer: 'Toyota', model: 'Vios', modelYear: 2024, odometer: 12000,
+      vehicleType: 'car', propulsionType: 'gasoline', carSegment: 'ab',
+    });
+    await api.createBooking({ vehicleId: 'v1', packageId: 'carAB-5k', branchId: 'q7', startsAt: '2027-01-02T02:00:00.000Z' });
+    await api.requestRescue('v1', 'battery', { latitude: 10.77, longitude: 106.69 });
+    await api.stockMovement({ partId: 'p1', quantity: 3, to: 'branch:q7', note: 'Nhập đầu kỳ' });
+    const calls = fn.mock.calls.map(([url, init]) => `${init!.method} ${String(url).replace(/^https?:\/\/[^/]+/, '')} ${init!.body}`);
+    expect(calls).toEqual([
+      'POST /vehicles {"plateNumber":"51A-12345","manufacturer":"Toyota","model":"Vios","modelYear":2024,"odometer":12000,"vehicleType":"car","propulsionType":"gasoline","carSegment":"ab"}',
+      'POST /bookings {"vehicleId":"v1","packageId":"carAB-5k","branchId":"q7","startsAt":"2027-01-02T02:00:00.000Z"}',
+      'POST /rescue/requests {"vehicleId":"v1","problem":"battery","latitude":10.77,"longitude":106.69}',
+      'POST /stock/movements {"partId":"p1","quantity":3,"to":"branch:q7","note":"Nhập đầu kỳ"}',
+    ]);
+  });
+  test('API console gara khớp endpoint backend cho điều phối, hồ sơ xe, đội xe và quản trị', async () => {
+    const fn = mock(200, {});
+    await api.staffBookings('q7');
+    await api.updateBookingStatus('b1', 'cancelled', 'Khách yêu cầu đổi lịch');
+    await api.searchGarageVehicles('51A 123');
+    await api.createRescueVehicle('Xe kéo 02', '51C-123.45');
+    await api.assignJob('j1', 'tech1', 'Mang thêm ắc quy');
+    await api.reviewJobQuote('j1', false, 'Thiếu hạng mục');
+    await api.decideJobQuote('j1', true, 'Khách xác nhận qua điện thoại');
+    await api.acceptJobWork('j1', false, 'Khách đề nghị kiểm tra lại');
+    await api.confirmPayment('pay1');
+    await api.garageVehicleMaintenance('v1');
+    await api.garageVehicleExpenses('v1');
+    await api.garageVehicleActivities('v1');
+    await api.garageVehicleProposals('v1');
+    await api.addGarageMaintenance('v1', {
+      title: 'Thay dầu', performedAt: '2027-01-02T02:00:00.000Z', odometer: 12000,
+      intervalDays: 180, intervalKm: 10000, costVnd: 500000,
+    });
+    await api.addRepairProposal('v1', {
+      component: 'Má phanh', condition: 'Mòn', severity: 'attention', recommendation: 'Thay sớm',
+      lines: [{ title: 'Má phanh trước', kind: 'part', quantity: 1, unitPriceVnd: 200000 }],
+    });
+    await api.staffDuty();
+    await api.startDispatchDuty();
+    await api.startDuty('van1');
+    await api.endDuty();
+    await api.staffSos();
+    await api.resolveSos('sos1', 'Đã gọi lại');
+    await api.endUserDuty('user1');
+    await api.adminAudit();
+    const calls = fn.mock.calls.map(([url, init]) => `${init!.method} ${String(url).replace(/^https?:\/\/[^/]+/, '')} ${init!.body ?? ''}`);
+    expect(calls).toEqual([
+      'GET /staff/bookings?branchId=q7 ',
+      'POST /staff/bookings/b1/status {"status":"cancelled","note":"Khách yêu cầu đổi lịch"}',
+      'GET /staff/vehicles?q=51A%20123 ',
+      'POST /rescue-vehicles {"name":"Xe kéo 02","plateNumber":"51C-123.45"}',
+      'POST /rescue/requests/j1/assign {"technicianId":"tech1","note":"Mang thêm ắc quy"}',
+      'POST /rescue/requests/j1/quote/review {"approve":false,"note":"Thiếu hạng mục"}',
+      'POST /rescue/requests/j1/quote/decision {"approve":true,"note":"Khách xác nhận qua điện thoại"}',
+      'POST /rescue/requests/j1/acceptance {"accept":false,"note":"Khách đề nghị kiểm tra lại"}',
+      'POST /staff/payments/pay1/confirm ',
+      'GET /vehicles/v1/maintenance ',
+      'GET /vehicles/v1/expenses ',
+      'GET /vehicles/v1/activities ',
+      'GET /vehicles/v1/proposals ',
+      'POST /vehicles/v1/maintenance {"title":"Thay dầu","performedAt":"2027-01-02T02:00:00.000Z","odometer":12000,"intervalDays":180,"intervalKm":10000,"costVnd":500000}',
+      'POST /vehicles/v1/proposals {"component":"Má phanh","condition":"Mòn","severity":"attention","recommendation":"Thay sớm","lines":[{"title":"Má phanh trước","kind":"part","quantity":1,"unitPriceVnd":200000}]}',
+      'GET /staff/duty ',
+      'POST /duty/start {}',
+      'POST /duty/start {"vehicleId":"van1"}',
+      'POST /duty/end ',
+      'GET /staff/sos ',
+      'POST /staff/sos/sos1/resolve {"note":"Đã gọi lại"}',
+      'POST /admin/users/user1/end-duty ',
+      'GET /admin/audit ',
+    ]);
+  });
   test('ảnh: gửi nguyên khối ảnh với đúng content-type', async () => {
     const fn = mock(201, {});
     const blob = new Blob(['x'], { type: 'image/jpeg' });
@@ -176,6 +269,10 @@ describe('API client', () => {
 });
 
 describe('địa chỉ máy chủ', () => {
+  test('mặc định trỏ đúng host API từ Android Emulator', () => {
+    expect(defaultApiUrl('android')).toBe('http://10.0.2.2:8080');
+    expect(defaultApiUrl('ios')).toBe('http://localhost:8080');
+  });
   test('bản phát hành chỉ nhận HTTPS', () => {
     expect(baseProblem('https://api.ivehicle.vn', false)).toBeNull();
     expect(baseProblem('http://api.ivehicle.vn', false)).toMatch(/HTTPS/);

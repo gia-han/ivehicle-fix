@@ -8,7 +8,7 @@ import { flushPending, sendOrQueue } from '../offline';
 import { pickPhoto } from '../photo';
 import { sendSos } from '../sos';
 import { c, t } from '../theme';
-import { currentPosition, startTracking, stopTracking, type TrackingMode } from '../tracking';
+import { currentPositionResult, startTracking, stopTracking, type TrackingMode } from '../tracking';
 import { usePoll } from '../usePoll';
 import { ActionBar, Button, ErrorText, LargeTitle, NavBar, Notice, Pill, Row, Screen, Section, Sheet, Spinner, haptic } from '../ui';
 import { ArriveForm, DiagnosisForm, PartsForm, PaymentForm, QuoteForm, ReasonForm, ResultForm, ReturnPartForm } from './Forms';
@@ -43,6 +43,8 @@ export function JobDetailScreen({ id, onBack }: { id: string; onBack: () => void
   useLayoutEffect(() => { status.current = job?.status; }, [job?.status]);
 
   const sharing = !!job && SHARE_LOCATION_STATUSES.has(job.status);
+  const jobLatitude = job?.latitude;
+  const jobLongitude = job?.longitude;
   // Trên đường tới khách: bật gửi vị trí nền; không được thì gửi mỗi 15 giây khi màn hình mở. Tới nơi (hết en_route) thì tắt hẳn.
   useEffect(() => {
     if (!sharing) return;
@@ -52,24 +54,36 @@ export function JobDetailScreen({ id, onBack }: { id: string; onBack: () => void
       if (stop) return;
       setTracking(mode);
       if (mode === 'denied') return setGpsWarn('Chưa có quyền vị trí. Bật quyền vị trí cho iVehicle trong Cài đặt để khách thấy xe của bạn.');
+      if (mode === 'demo') setGpsWarn('Đang dùng tọa độ ngẫu nhiên gần điểm khách để demo; đây không phải GPS thật.');
       const send = async () => {
-        const at = await currentPosition();
+        const near = jobLatitude != null && jobLongitude != null ? { latitude: jobLatitude, longitude: jobLongitude } : undefined;
+        const result = await currentPositionResult(near);
         if (stop) return;
-        if (!at) return setGpsWarn('Chưa lấy được vị trí xe. Kiểm tra tín hiệu GPS.');
-        try { await sendOrQueue({ kind: 'location', at }); setGpsWarn(null); } catch (e) { setGpsWarn(e instanceof ApiError ? e.message : 'Không gửi được vị trí xe.'); }
+        if (!result.coords) return setGpsWarn(result.message);
+        try {
+          await sendOrQueue({ kind: 'location', at: result.coords });
+          setGpsWarn(result.source === 'demo' ? 'Đang dùng tọa độ ngẫu nhiên gần điểm khách để demo; đây không phải GPS thật.' : null);
+        } catch (e) { setGpsWarn(e instanceof ApiError ? e.message : 'Không gửi được vị trí xe.'); }
       };
       void send();
-      if (mode === 'foreground') timer = setInterval(() => { void send(); }, 15000);
+      if (mode === 'foreground' || mode === 'demo') timer = setInterval(() => { void send(); }, 15000);
     })();
     return () => {
       stop = true; clearInterval(timer);
       if (status.current && !SHARE_LOCATION_STATUSES.has(status.current)) void stopTracking(); // rời màn hình khi vẫn đang đi thì giữ vị trí nền
     };
-  }, [sharing]);
+  }, [sharing, jobLatitude, jobLongitude]);
 
   async function run(a: ActionId, fn: () => Promise<unknown>) {
     setBusy(a); setActionError(null);
     try { await fn(); haptic.success(); } catch (e) { haptic.error(); setActionError(e instanceof Error ? e.message : 'Không thực hiện được'); } finally { setBusy(null); await refresh(); }
+  }
+  async function actionPosition(near?: Coords | null) {
+    const result = await currentPositionResult(near ?? undefined);
+    setGpsWarn(result.source === 'demo'
+      ? 'Đang dùng tọa độ ngẫu nhiên gần điểm khách để demo; đây không phải GPS thật.'
+      : result.coords ? null : result.message);
+    return result.coords;
   }
   const queued = (result: 'sent' | 'queued') => { if (result === 'queued') setQueueNote('Mất mạng: đã lưu thao tác, sẽ tự gửi khi có mạng.'); };
   async function takePhoto(stage: PhotoStage) {
@@ -89,9 +103,9 @@ export function JobDetailScreen({ id, onBack }: { id: string; onBack: () => void
   async function perform(a: ActionId) {
     if (!job) return;
     switch (a) {
-      case 'accept': return run(a, async () => queued(await sendOrQueue({ kind: 'accept', jobId: id, at: (await currentPosition()) ?? undefined })));
+      case 'accept': return run(a, async () => queued(await sendOrQueue({ kind: 'accept', jobId: id, at: (await actionPosition(scene(job))) ?? undefined })));
       case 'navigate': { const to = scene(job); if (to) navigate(to); return; }
-      case 'arrive': setHere(null); setForm('arrive'); setHere(await currentPosition()); return;
+      case 'arrive': setHere(null); setForm('arrive'); setHere(await actionPosition(scene(job))); return;
       case 'photo_before': return run(a, () => takePhoto('before'));
       case 'photo_after': return run(a, () => takePhoto('after'));
       case 'quote': case 'extra_quote': case 'parts': return openStock(a);
@@ -116,7 +130,7 @@ export function JobDetailScreen({ id, onBack }: { id: string; onBack: () => void
   return (
     <View style={{ flex: 1 }}>
       <Screen bottom={barHeight}>
-        <NavBar back="Ca của bạn" onBack={onBack} action="SOS" onAction={sendSos} />
+        <NavBar back="Ca của bạn" onBack={onBack} action="SOS" onAction={() => sendSos(job ? scene(job) ?? undefined : undefined)} />
         <ErrorText text={error} />
         {!job ? <Spinner label="Đang tải ca…" /> : (
           <>
@@ -207,13 +221,13 @@ export function JobDetailScreen({ id, onBack }: { id: string; onBack: () => void
       {form && job ? (
         <Sheet title={FORM_TITLE[form]} onClose={() => setForm(null)}>
           {form === 'decline' ? <ReasonForm label="Lý do từ chối" example="Ví dụ: xe đang hỏng, đang ở ca khác, quá xa." submit="Từ chối ca" destructive onSubmit={async (r) => { await api.decline(id, r); setForm(null); onBack(); }} />
-            : form === 'unresolved' ? <ReasonForm label="Vì sao không xử lý được" example="Ví dụ: không liên lạc được khách sau 15 phút; cần đại tu, ngoài phạm vi cứu hộ." submit="Báo không xử lý được" destructive onSubmit={async (r) => { await api.unresolved(id, r, (await currentPosition()) ?? undefined); await done(); }} />
+            : form === 'unresolved' ? <ReasonForm label="Vì sao không xử lý được" example="Ví dụ: không liên lạc được khách sau 15 phút; cần đại tu, ngoài phạm vi cứu hộ." submit="Báo không xử lý được" destructive onSubmit={async (r) => { await api.unresolved(id, r, (await actionPosition(scene(job))) ?? undefined); await done(); }} />
             : form === 'arrive' ? <ArriveForm distance={away} onSubmit={async (note) => { queued(await sendOrQueue({ kind: 'arrive', jobId: id, at: here, ...(note ? { note } : {}) })); await done(); }} />
             : form === 'diagnose' ? <DiagnosisForm job={job} onSubmit={async (d) => { await api.diagnose(id, d); await done(); }} />
             : form === 'quote' || form === 'extra_quote' ? <QuoteForm stock={stock} supplementary={form === 'extra_quote'} onSubmit={async (lines, note) => { await api.quote(id, lines, note); await done(); }} />
             : form === 'parts' ? <PartsForm stock={stock} onSubmit={async (partId, quantity) => { await api.addPart(id, partId, quantity); await done(); }} />
             : form === 'return_part' ? <ReturnPartForm used={job.parts} onSubmit={async (partId, quantity) => { await api.returnPart(id, partId, quantity); await done(); }} />
-            : form === 'result' ? <ResultForm onSubmit={async (note) => { queued(await sendOrQueue({ kind: 'result', jobId: id, note, at: (await currentPosition()) ?? undefined })); await done(); }} />
+            : form === 'result' ? <ResultForm onSubmit={async (note) => { queued(await sendOrQueue({ kind: 'result', jobId: id, note, at: (await actionPosition(scene(job))) ?? undefined })); await done(); }} />
             : <PaymentForm dueVnd={Math.max(0, job.amountDueVnd - job.paidVnd)} onSubmit={async (method, amount, reference) => { await api.payment(id, method, amount, reference); await done(); }} />}
         </Sheet>
       ) : null}

@@ -34,6 +34,52 @@ test("dev login is off unless enabled", async () => {
   await locked.close();
 });
 
+test("demo role changes are honored only through the dev-login endpoint", async () => {
+  const first = await call("POST", "/auth/dev", undefined, { email: "switch@example.com", role: "customer" });
+  assert.equal(first.status, 200);
+  assert.equal(first.body.user.role, "customer");
+
+  const switched = await call("POST", "/auth/dev", undefined, { email: "switch@example.com", role: "warehouse" });
+  assert.equal(switched.status, 200);
+  assert.equal(switched.body.user.role, "warehouse");
+  assert.equal((await call("GET", "/me", first.body.token)).body.role, "warehouse");
+
+  const locked = buildApp({ db, sessionSecret, appleBundleId: "x", allowDevLogin: false });
+  assert.equal((await locked.inject({ method: "POST", url: "/auth/dev", payload: { email: "switch@example.com", role: "admin" } })).statusCode, 404);
+  assert.equal((await call("GET", "/me", switched.body.token)).body.role, "warehouse");
+  await locked.close();
+});
+
+test("browser API access uses an exact CORS origin allowlist", async () => {
+  const origin = "http://127.0.0.1:8081";
+  const corsApp = buildApp({ db, sessionSecret, appleBundleId: "x", allowDevLogin: false, webOrigins: [origin] });
+  const allowed = await corsApp.inject({
+    method: "OPTIONS",
+    url: "/auth/code",
+    headers: { origin, "access-control-request-method": "POST", "access-control-request-headers": "content-type" },
+  });
+  assert.equal(allowed.statusCode, 204);
+  assert.equal(allowed.headers["access-control-allow-origin"], origin);
+  assert.match(String(allowed.headers["access-control-allow-headers"]), /Content-Type/i);
+
+  const response = await corsApp.inject({
+    method: "POST",
+    url: "/auth/apple",
+    headers: { origin, "content-type": "application/json" },
+    payload: {},
+  });
+  assert.equal(response.statusCode, 400);
+  assert.equal(response.headers["access-control-allow-origin"], origin);
+
+  const denied = await corsApp.inject({
+    method: "OPTIONS",
+    url: "/auth/code",
+    headers: { origin: "https://not-allowed.example", "access-control-request-method": "POST" },
+  });
+  assert.equal(denied.headers["access-control-allow-origin"], undefined);
+  await corsApp.close();
+});
+
 test("vehicles: create, owner isolation, ODO only forward, primary", async () => {
   const owner = await login("owner@example.com"), stranger = await login("stranger@example.com");
   const created = await call("POST", "/vehicles", owner, city);

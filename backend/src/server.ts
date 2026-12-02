@@ -33,6 +33,8 @@ const app = buildApp({
   // Tài khoản thử: TEST_LOGIN_EMAIL + TEST_LOGIN_CODE (mã cố định, dùng lại được). Tài khoản phải là tài khoản gara đã có.
   testLogin: process.env.TEST_LOGIN_EMAIL && process.env.TEST_LOGIN_CODE ? { email: process.env.TEST_LOGIN_EMAIL, code: process.env.TEST_LOGIN_CODE } : undefined,
   trustProxy: process.env.TRUST_PROXY === "true",
+  webOrigins: (process.env.WEB_ORIGINS?.trim() || (process.env.ALLOW_DEV_LOGIN === "true" ? "http://localhost:8081,http://127.0.0.1:8081" : ""))
+    .split(",").map((origin) => origin.trim()).filter(Boolean),
   logger: true,
 });
 if (process.env.TEST_LOGIN_EMAIL && process.env.TEST_LOGIN_CODE) app.log.warn("TEST_LOGIN is on: one garage account signs in with a fixed code. Remove TEST_LOGIN_* before real use.");

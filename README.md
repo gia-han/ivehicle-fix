@@ -1,62 +1,58 @@
-# iVehicle iOS
+# iVehicle
 
-Native SwiftUI MVP cho khách hàng, hỗ trợ iOS 18+. Trọng tâm sản phẩm: bảo dưỡng, sửa chữa minh bạch và cứu hộ dựa trên vị trí điện thoại.
+iVehicle is being consolidated into **one Expo / React Native app** with a shared Fastify API and database. The Expo app lives in `apps/technician/` (the directory name is retained for now) and routes users to customer, technician, dispatch, warehouse, or admin workspaces based on the role returned by the backend.
 
-## Đã triển khai
+The former SwiftUI customer app in `iVehicle/` and web console at `/console` remain in the repository as legacy/reference interfaces. They are not separate data stores; online data is shared through `backend/`. Core console functions are now available in the Expo role workspaces; remaining customer flows and production integrations are listed in [`apps/technician/RELEASE.md`](apps/technician/RELEASE.md).
 
-- App shell 5 tab, giao diện sáng/tối theo hệ thống và Dynamic Type.
-- Danh sách/chi tiết/thêm xe; OCR ảnh đăng ký bằng Vision, luôn yêu cầu người dùng xác nhận.
-- Domain services cho lịch bảo dưỡng, báo giá sửa chữa và ước tính cứu hộ.
-- Phê duyệt/từ chối hạng mục sửa chữa; breakdown phụ tùng, nhân công và thuế.
-- MapKit, lưu vị trí đỗ xe trong phiên, yêu cầu location theo ngữ cảnh cứu hộ.
-- Activity, chi phí, profile.
-- Cá nhân: đổi tên hiển thị, nhắc lịch bảo dưỡng bằng thông báo trên máy (trước 7 ngày và đúng ngày, 9:00), trang Quyền riêng tư và xóa tài khoản.
-- Trang xe: đổi phân khúc (đổi bảng giá) và xóa xe.
-- iVehicle AI: hỏi đáp qua backend (Google Gemini), trả lời dựa trên dữ liệu xe và bảng giá; offline thì trả lời demo.
-- Font Be Vietnam Pro (SIL OFL, `iVehicle/Resources/Fonts`), co giãn theo Dynamic Type.
-- Backend Node/PostgreSQL trong `backend/` (xem `backend/README.md`); bản Debug kết nối `http://127.0.0.1:8080`.
-- Đặt lịch dịch vụ 3 bước (gói → chi nhánh, ngày, khung giờ → xác nhận); lịch hẹn chưa gửi tới chi nhánh.
-- 5 chi nhánh tạm (Q.7, Q.10, Bình Tân, Phú Nhuận, Thủ Đức) trên bản đồ; cứu hộ kéo xe tự tính quãng đường tới chi nhánh gần nhất. Giá tham khảo thị trường: `docs/PRICING_SOURCES.md`.
-- Thêm lần bảo dưỡng, cập nhật ODO (chỉ tăng); bảo dưỡng, sửa chữa, chi phí lọc theo từng xe.
-- Dữ liệu lưu cục bộ dạng JSON trong Application Support khi app vào nền; file không đọc được được giữ lại, không bị ghi đè.
-- Swift Package tests cho OCR mapping, maintenance, quotation, rescue pricing và trạng thái app (`AppStore`: phê duyệt sửa chữa, thêm xe, xe chính, đặt lịch, lưu/đọc dữ liệu, bảo dưỡng, ODO).
+## Run locally on Windows
 
-## Chạy và kiểm thử
-
-1. Mở `iVehicle.xcodeproj` bằng Xcode 16+.
-2. Chọn Development Team và một iPhone/Simulator iOS 18+.
-3. Build/Run scheme `iVehicle`.
-4. Tests chạy bằng `./test.sh` (tự thêm đường dẫn framework Testing khi chỉ có Command Line Tools; nhận mọi tham số của `swift test`).
-
-## Build iOS Simulator trên Codemagic và Appetize
-
-`codemagic.yaml` ở thư mục gốc chạy Swift Package tests, build target `iVehicle` cho iOS Simulator (không cần ký app), rồi đóng gói `AppBuild.zip`. Workflow chạy khi push hoặc khi có Pull Request nhắm vào `main`. Dùng bản Release để app trong simulator trên cloud gọi API production thay vì `localhost` của máy cá nhân.
-
-Để bật CI, kết nối repository GitHub với Codemagic, chọn cấu hình `codemagic.yaml` từ nhánh `main` và tạo webhook trong phần Webhooks của ứng dụng Codemagic. Sau khi build thành công, tải `AppBuild.zip` trong Artifacts rồi tải lên Appetize để chạy thử. Đây là app dành cho iOS Simulator, không phải IPA để phát hành App Store.
-
-## Một workspace, một API dùng chung
-
-- `iVehicle/`: app khách hàng iOS.
-- `apps/technician/`: app kỹ thuật viên Expo; hướng dẫn chạy ở [`apps/technician/README.md`](apps/technician/README.md).
-- `backend/`: API và cơ sở dữ liệu dùng chung cho app khách, app kỹ thuật viên và console gara.
-
-Hai app phải trỏ tới cùng URL API để đọc/ghi cùng một nguồn dữ liệu. Không chạy backend thay thế trong repo `ivehicle-backend`; repo đó được giữ riêng để đối chiếu, còn ứng dụng kỹ thuật viên đã nằm trong workspace này.
-
-Chạy backend trong PowerShell từ thư mục gốc:
+Use two PowerShell terminals. Set up the backend once:
 
 ```powershell
-Set-Location backend
+Set-Location C:\Project\ivehicle\backend
 Copy-Item .env.example .env
-# Điền SESSION_SECRET trong .env rồi:
+# Set SESSION_SECRET in .env, then:
 npm install
 npm run dev
 ```
 
-Sau đó chạy app kỹ thuật viên theo hướng dẫn trong README của app và giữ `EXPO_PUBLIC_API_URL` trỏ cùng backend (mặc định local là `http://localhost:8080` cho simulator).
+In the second terminal:
 
-## Ranh giới xác minh
+```powershell
+Set-Location C:\Project\ivehicle\apps\technician
+npm install
+npm run check:backend
+npm run web
+```
 
-Khi đăng nhập online, app khách và app kỹ thuật viên đọc/ghi dữ liệu nghiệp vụ qua cùng API; dữ liệu chỉ đồng bộ giữa các máy khi chúng cùng trỏ tới một backend và một cơ sở dữ liệu. Dữ liệu demo/offline không đồng bộ. Môi trường phát triển mặc định dùng PGlite cục bộ; triển khai production cần PostgreSQL bền vững và cấu hình đúng secrets.
+The default API URL is `http://localhost:8080` for web/iOS Simulator and `http://10.0.2.2:8080` for Android Emulator. Set `EXPO_PUBLIC_API_URL` to a reachable HTTPS URL when using a physical device or production backend.
 
-Máy hiện tại là Windows, không có Xcode/iOS Simulator nên không thể build hoặc chạy app SwiftUI; trước khi phát hành cần kiểm tra compile, quyền riêng tư, VoiceOver, Dynamic Type, dark/light, mạng/offline, privacy manifest và signing trên Xcode/iPhone thật. Backend còn các phần cần hoàn thiện/cấu hình production như OTP khách qua nhà cung cấp SMS, object storage cho ảnh, realtime khi chạy nhiều instance, thanh toán và push; xem `backend/README.md`.
+For a demo, the backend must explicitly set `ALLOW_DEV_LOGIN=true`; only then will login and Settings offer role selection. Never enable this on production. Garage staff can otherwise sign in with a one-time code issued by an admin. iOS customers can use Sign in with Apple when the Apple capability and backend `APPLE_BUNDLE_ID` are configured. Customer production login on Android is not implemented yet.
 
+Android native builds require Android Studio, an SDK, and an AVD. iOS native builds require macOS/Xcode or the Codemagic simulator workflow below. This Windows environment has not verified native builds on physical iOS/Android devices.
+
+## Validation
+
+```powershell
+Set-Location C:\Project\ivehicle\apps\technician
+npm run typecheck
+npm run lint
+npm test
+```
+
+Backend tests:
+
+```powershell
+Set-Location C:\Project\ivehicle\backend
+npm test
+```
+
+## iOS Simulator demo
+
+The root `codemagic.yaml` runs app checks, generates the Expo iOS project, builds an unsigned simulator app, and packages `AppBuild.zip`. Upload the artifact to Appetize for browser-based demo. It is not a signed IPA for App Store distribution.
+
+## Current scope and known gaps
+
+The garage workspaces include dispatch and location overview, SOS, bookings, customer vehicle records and proposals, fleet/duty, stock receive/transfer/write-off, ledger, and admin accounts/audit/payment reconciliation. GPS demo coordinates are generated only when the backend explicitly reports `devLogin: true` and are labeled in the UI. Remaining gaps include Android customer authentication, some SwiftUI customer flows, native push/SSE for garage, production configuration, and device-level validation; see [`apps/technician/RELEASE.md`](apps/technician/RELEASE.md).
+
+See [`apps/technician/README.md`](apps/technician/README.md) for Expo setup and role workflows, [`backend/README.md`](backend/README.md) for API/deployment configuration, and [`docs/SPEC.md`](docs/SPEC.md) for product scope.

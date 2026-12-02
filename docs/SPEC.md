@@ -10,14 +10,13 @@ Bản này thay đặc tả cũ (sàn thợ tự do, ví iVehiclePay). Nó mô t
 
 Một gara có nhiều chi nhánh. Khách gửi yêu cầu cứu hộ. Điều phối viên giao việc cho kỹ thuật viên của gara. Kỹ thuật viên lái xe cứu hộ có kho phụ tùng mang theo. Không có thợ tự do, không có ví và không có phí nền tảng.
 
-| Người dùng | Ứng dụng | Vị trí code |
+| Người dùng | Ứng dụng / giao diện | Vị trí code |
 |---|---|---|
-| Khách hàng | App iOS (SwiftUI) | `iVehicle/` |
-| Kỹ thuật viên | App Expo (React Native) | `~/ivehicle-backend/apps/technician` |
-| Điều phối, thủ kho, quản trị | Web `/console` | `backend/public/console.html` |
+| Khách hàng, kỹ thuật viên, điều phối, thủ kho, quản trị | App Expo (React Native), workspace theo role từ backend | `apps/technician/` |
+| Giao diện cũ tham khảo | SwiftUI khách hàng và web `/console`, `/field` | `iVehicle/`, `backend/public/` |
 | Chung | API Fastify, cổng 8080 | `backend/` |
 
-Vai trò: `customer`, `staff` (điều phối), `warehouse` (thủ kho), `technician`, `admin`. Quyền chi tiết xem `backend/README.md`.
+Vai trò: `customer`, `staff` (điều phối), `warehouse` (thủ kho), `technician`, `admin`. App Expo đang port dần các luồng cũ; không xem danh sách role là bằng chứng mọi chức năng đã được hợp nhất đầy đủ. Quyền chi tiết xem `backend/README.md`.
 
 ## Vòng đời một ca cứu hộ
 
@@ -128,7 +127,7 @@ Kỹ thuật viên xem tồn kho của xe mình lái.
 
 ---
 
-## C. Web nội bộ `/console`
+## C. Console gara (`/console` và workspace Expo)
 
 | Khu | Vai trò | Chức năng | Trạng thái |
 |---|---|---|---|
@@ -141,6 +140,8 @@ Kỹ thuật viên xem tồn kho của xe mình lái.
 | Đối soát thu tiền | admin | Xác nhận khoản kỹ thuật viên đã thu | [Có] |
 | Báo cáo | admin | Số ca theo ngày/tuần/tháng, doanh thu đã đối soát, thời gian tới nơi trung bình, điểm đánh giá trung bình, top phụ tùng | [Thiếu] |
 | Đọc tin nhắn ca | staff | Xem hội thoại khách ↔ kỹ thuật viên | [Thiếu, đi cùng A6] |
+
+Workspace Expo đã port các tab theo role cho hàng đợi/sơ đồ vị trí, lịch hẹn, hồ sơ xe/báo giá/bảo dưỡng, đội xe/ca trực/SOS, tồn kho/chuyển/xuất hủy/sổ kho và tổng quan/tài khoản/audit/đối soát. Dữ liệu workspace gara tự làm mới mỗi 15 giây; SSE và APNs native chưa nối vào Expo. Web Push hiện vẫn chỉ có trên console web.
 
 - [Bỏ] Nhập khẩn liên tiệm: các chi nhánh thuộc cùng một gara, nên đã có chuyển kho nội bộ.
 - [Bỏ] Ví thợ và phí nền tảng 25%: kỹ thuật viên là nhân viên gara, không chia doanh thu qua app.
@@ -156,10 +157,6 @@ Kỹ thuật viên xem tồn kho của xe mình lái.
 5. **Ảnh lúc tạo yêu cầu** (A4).
 6. **Báo cáo** (C): làm sau khi đã có đánh giá.
 
-## Việc cần chốt ngoài đặc tả
+## Nguồn dữ liệu
 
-Máy đang có hai backend:
-- `backend/` (Fastify và PGlite, cổng 8080): app iOS và app kỹ thuật viên đang dùng.
-- `~/ivehicle-backend` (Prisma, cổng 3000): có `openapi.yaml` riêng và **bảng trạng thái khác** (`new→assigned→accepted→en_route→arrived→in_progress→completed`).
-
-Cần chọn giữ một backend. Đặc tả này theo backend cổng 8080.
+Trong workspace này, app iOS, app kỹ thuật viên và console dùng chung API Fastify trong `backend/` (cổng 8080). Repo `ivehicle-backend` chứa một backend Prisma cũ với API và vòng đời ca khác; các app trong workspace không gọi backend đó.

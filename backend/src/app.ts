@@ -12,6 +12,21 @@ export type { AppOptions } from "./core.ts";
 /** One API for three apps; each app's routes live in their own module under routes/. */
 export function buildApp(options: AppOptions): FastifyInstance {
   const app = Fastify({ logger: options.logger ?? false, trustProxy: options.trustProxy ?? false, ajv: { customOptions: { removeAdditional: false } } });
+  const webOrigins = new Set(options.webOrigins ?? []);
+  if (webOrigins.size) {
+    app.addHook("onRequest", async (request, reply) => {
+      const origin = request.headers.origin;
+      if (!origin || !webOrigins.has(origin)) return;
+      reply.header("access-control-allow-origin", origin).header("vary", "Origin");
+      if (request.method === "OPTIONS") {
+        reply
+          .header("access-control-allow-methods", "GET, POST, PATCH, DELETE, OPTIONS")
+          .header("access-control-allow-headers", "Authorization, Content-Type")
+          .header("access-control-max-age", "600");
+        return reply.code(204).send();
+      }
+    });
+  }
 
   app.setErrorHandler((error: any, request, reply) => {
     if (error.validation) return reply.status(400).send({ error: error.message });

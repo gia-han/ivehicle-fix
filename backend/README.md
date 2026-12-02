@@ -15,6 +15,8 @@ npm test                    # test trên PGlite trong bộ nhớ
 npm run typecheck
 ```
 
+For the Expo browser preview, local dev allows only `http://localhost:8081` and `http://127.0.0.1:8081` when `ALLOW_DEV_LOGIN=true`. For a deployed browser client, set `WEB_ORIGINS` to a comma-separated list of exact origins; native apps and the same-origin `/console` do not need CORS. Do not use `*`.
+
 ## Đăng nhập
 
 - `POST /auth/apple { identityToken, displayName? }`: kiểm tra token Sign in with Apple (chữ ký, issuer, audience = `APPLE_BUNDLE_ID`), trả `{ token, user }`.
@@ -25,15 +27,15 @@ npm run typecheck
 
 Vai trò: `customer` chỉ thấy xe của mình; `staff` (nhân viên gara, điều phối) xem mọi xe, tạo báo giá và giao việc cứu hộ; `warehouse` (thủ kho) quản lý phụ tùng và sổ kho, xem đội xe nhưng không thấy việc cứu hộ; `technician` (kỹ thuật viên hiện trường) chỉ thấy việc được giao cho mình; `admin` làm được mọi việc của `staff` và `warehouse`, quản lý tài khoản gara và xem nhật ký thao tác; `staff` chỉ xem tồn kho, không ghi sổ kho; chỉ chủ xe được duyệt báo giá.
 
-## Ba ứng dụng, một API
+## Một ứng dụng Expo, một API
 
-| Người dùng | Ứng dụng | Route (`src/routes/`) | Giao diện | Test |
-|---|---|---|---|---|
-| Khách hàng | app iOS (`../iVehicle`) | `customer.ts`: xe, bảo dưỡng, báo giá, đặt lịch, gửi cứu hộ, AI | app iOS | `npm run test:customer` |
-| Kỹ thuật viên | app Expo (`../apps/technician`) và trang `/field` dự phòng | `field.ts`: vị trí xe, nhận việc → tới nơi → chẩn đoán, báo giá → hoàn tất, ghi phụ tùng, thu tiền, SOS; `duty.ts`: vào ca / hết ca | `public/field.html` | `npm run test:field` |
-| Điều phối, thủ kho, quản trị | trang `/console` (mỗi vai trò thấy khu làm việc riêng) | `console.ts`: giao việc, báo giá, đội xe, kho, tài khoản, nhật ký; `alerts.ts`: chuyển cấp cảnh báo, Web Push | `public/console.html` | `npm run test:console` |
+| Vai trò | Ứng dụng / giao diện | Route (`src/routes/`) |
+|---|---|---|
+| Khách hàng | Expo app (`../apps/technician`) trên iOS; Android production sign-in chưa hỗ trợ | `customer.ts`: xe, báo giá, đặt lịch, cứu hộ; shared routes: đăng nhập Apple, AI |
+| Kỹ thuật viên | Expo app; `/field` còn là giao diện dự phòng | `field.ts`: nhận việc → tới nơi → chẩn đoán, báo giá → hoàn tất, phụ tùng, thu tiền, SOS; `duty.ts`: vào/ra ca |
+| Điều phối, thủ kho, quản trị | Expo app; `/console` còn là giao diện dự phòng | `console.ts`: giao việc, báo giá, đội xe, kho, tài khoản, nhật ký; `alerts.ts`: cảnh báo, Web Push |
 
-Dùng chung: `routes/common.ts` (đăng nhập, `/me`, danh mục, xem/theo dõi/hủy việc, ảnh, các API đọc xe cứu hộ/phụ tùng/tồn kho phân quyền theo vai trò), `src/core.ts` (kiểu dữ liệu, kiểm tra quyền, xử lý việc cứu hộ và kho), `public/shared.js` + `shared.css` (đăng nhập, gọi API, luồng realtime, thẻ việc). Test dùng chung `test/helpers.ts` (mỗi tệp test một cơ sở dữ liệu riêng; `fieldScene()` dựng sẵn khách, điều phối và kỹ thuật viên đang trong ca, một việc đã giao). `npm test` chạy tất cả.
+Dùng chung: `routes/common.ts` (đăng nhập, `/me`, danh mục, xem/theo dõi/hủy việc, ảnh, API dùng chung), `src/core.ts` (kiểu dữ liệu, kiểm tra quyền, xử lý việc cứu hộ và kho). Giao diện `/field` và `/console` vẫn được giữ làm dự phòng/đối chiếu; chúng không có cơ sở dữ liệu riêng. Test dùng chung `test/helpers.ts` (mỗi tệp test một cơ sở dữ liệu riêng; `fieldScene()` dựng sẵn khách, điều phối và kỹ thuật viên đang trong ca, một việc đã giao). `npm test` chạy tất cả.
 
 Mỗi trang web giữ phiên đăng nhập riêng, nên một máy có thể mở `/console` và `/field` bằng hai tài khoản khác nhau. Trình duyệt chỉ cho trang `/field` lấy vị trí qua HTTPS hoặc `localhost`.
 

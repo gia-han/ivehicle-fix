@@ -1,4 +1,4 @@
-// Used by all three apps: sign-in, account, catalogue, reading/following/cancelling rescue jobs, photos, and the field/console read views.
+// Shared by the Expo app and legacy web/native interfaces: sign-in, account, catalogue, rescue jobs, photos, and field/console read views.
 import type { ServerResponse } from "node:http";
 import type { FastifyRequest } from "fastify";
 import { hashSignInCode, verifyAppleToken } from "../auth.ts";

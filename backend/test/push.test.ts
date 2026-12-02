@@ -1,6 +1,6 @@
 // Push notifications: the APNs request itself, and who gets a push for what.
 import assert from "node:assert/strict";
-import { createServer } from "node:http2";
+import { createServer, type ServerHttp2Session } from "node:http2";
 import { test } from "node:test";
 import { decodeProtectedHeader, exportPKCS8, generateKeyPair } from "jose";
 import { apns } from "../src/push.ts";
@@ -11,6 +11,7 @@ const settle = () => new Promise((r) => setTimeout(r, 50)); // pushes are sent i
 
 test("APNs: token-auth HTTP/2 request with topic and alert; 410 means the token is gone", async () => {
   const seen: { headers: Record<string, any>; body: string }[] = [];
+  const sessions: ServerHttp2Session[] = [];
   const server = createServer((req, res) => {
     let body = "";
     req.on("data", (c) => { body += c; });
@@ -21,21 +22,26 @@ test("APNs: token-auth HTTP/2 request with topic and alert; 410 means the token 
       else { res.writeHead(200); res.end(); }
     });
   });
+  server.on("session", (session) => sessions.push(session));
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   const { privateKey } = await generateKeyPair("ES256", { extractable: true });
   const send = apns({ keyPem: await exportPKCS8(privateKey), keyId: "KEY1234567", teamId: "TEAM123456", topic: "com.ivehicle.customer", origin: () => `http://127.0.0.1:${(server.address() as any).port}` });
   const message = { title: "Cứu hộ · 51A-123.45", body: "Kỹ thuật viên đang tới", data: { kind: "rescue", jobId: "j1" } };
 
-  assert.equal(await send({ token: token("a"), environment: "sandbox" }, message), "sent");
-  assert.equal(await send({ token: token("d"), environment: "sandbox" }, message), "gone");
-  assert.equal(await send({ token: token("e"), environment: "sandbox" }, message), "failed");
-  const first = seen[0]!;
-  assert.equal(first.headers[":path"], `/3/device/${token("a")}`);
-  assert.deepEqual([first.headers["apns-topic"], first.headers["apns-push-type"]], ["com.ivehicle.customer", "alert"]);
-  assert.deepEqual(decodeProtectedHeader(first.headers.authorization.replace("bearer ", "")), { alg: "ES256", kid: "KEY1234567" });
-  assert.deepEqual(JSON.parse(first.body), { aps: { alert: { title: message.title, body: message.body }, sound: "default" }, kind: "rescue", jobId: "j1" });
-  assert.equal(seen[1]!.headers.authorization, first.headers.authorization); // the signed token is reused, not re-signed per push
-  server.close();
+  try {
+    assert.equal(await send({ token: token("a"), environment: "sandbox" }, message), "sent");
+    assert.equal(await send({ token: token("d"), environment: "sandbox" }, message), "gone");
+    assert.equal(await send({ token: token("e"), environment: "sandbox" }, message), "failed");
+    const first = seen[0]!;
+    assert.equal(first.headers[":path"], `/3/device/${token("a")}`);
+    assert.deepEqual([first.headers["apns-topic"], first.headers["apns-push-type"]], ["com.ivehicle.customer", "alert"]);
+    assert.deepEqual(decodeProtectedHeader(first.headers.authorization.replace("bearer ", "")), { alg: "ES256", kid: "KEY1234567" });
+    assert.deepEqual(JSON.parse(first.body), { aps: { alert: { title: message.title, body: message.body }, sound: "default" }, kind: "rescue", jobId: "j1" });
+    assert.equal(seen[1]!.headers.authorization, first.headers.authorization); // the signed token is reused, not re-signed per push
+  } finally {
+    for (const session of sessions) session.destroy();
+    await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+  }
 });
 
 test("push: the owner hears the garage's and the technician's changes, not their own; dead tokens are dropped", async () => {
