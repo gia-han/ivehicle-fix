@@ -5,16 +5,22 @@ import iVehicleDomain
 #endif
 
 enum APIConfig {
-    /// Debug builds talk to `backend/` running on this Mac (`npm run dev`); release has no server yet, so it stays in offline demo mode.
-    // shortcut: hard-coded; move to a build setting once there is a staging/production URL
+    /// Máy chủ thật (Render, xem `render.yaml`). Phải khớp URL Render cấp cho service `ivehicle-api`; đổi ở đây nếu Render thêm hậu tố.
+    static let productionURL = URL(string: "https://ivehicle-api.onrender.com")!
+
+    /// Debug: backend chạy trên máy Mac này (`npm run dev`). Release: máy chủ thật.
+    /// Thử bản Debug với máy chủ thật mà không sửa code: Scheme → Run → Arguments, thêm `-APIBaseURL https://…` (UserDefaults đọc tham số này).
     static var baseURL: URL? {
+        if let override = UserDefaults.standard.string(forKey: "APIBaseURL"), let url = URL(string: override), url.scheme == "https" || url.host == "127.0.0.1" || url.host == "localhost" {
+            return url
+        }
         #if DEBUG && targetEnvironment(simulator)
-        URL(string: "http://127.0.0.1:8080")
+        return URL(string: "http://127.0.0.1:8080")
         #elseif DEBUG
         // shortcut: a real iPhone reaches this Mac by its Bonjour name (`scutil --get LocalHostName`) on the same Wi‑Fi; backend must run with HOST=0.0.0.0
-        URL(string: "http://edrics-Mac.local:8080")
+        return URL(string: "http://edrics-Mac.local:8080")
         #else
-        nil
+        return productionURL
         #endif
     }
 }
