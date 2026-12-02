@@ -29,6 +29,21 @@
       "dependsOrder": "sequence",
       "dependsOn": ["iVehicle: Setup", "iVehicle: Backend", "iVehicle: Web"],
       "problemMatcher": []
+    },
+    {
+      "label": "iVehicle: Start Full Stack",
+      "type": "shell",
+      "command": "powershell.exe",
+      "args": [
+        "-NoProfile",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-File",
+        "${workspaceFolder}\\start.ps1"
+      ],
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": [],
+      "presentation": { "reveal": "always", "panel": "dedicated" }
     }
   ]
 }

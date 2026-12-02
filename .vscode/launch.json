@@ -2,20 +2,12 @@
     "version": "0.2.0",
     "configurations": [
         {
-            "name": "iVehicle: Run Full Stack",
-            "type": "node",
+            "name": "iVehicle: Chrome (Full Stack)",
+            "type": "pwa-chrome",
             "request": "launch",
-            "runtimeExecutable": "powershell.exe",
-            "runtimeArgs": [
-                "-NoProfile",
-                "-ExecutionPolicy",
-                "Bypass",
-                "-File",
-                "${workspaceFolder}\\start.ps1"
-            ],
-            "cwd": "${workspaceFolder}",
-            "console": "integratedTerminal",
-            "skipFiles": ["<node_internals>/**"]
+            "url": "http://localhost:8081",
+            "webRoot": "${workspaceFolder}/apps/technician",
+            "preLaunchTask": "iVehicle: Start Full Stack"
         }
     ]
 }

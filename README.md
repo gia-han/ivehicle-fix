@@ -13,7 +13,7 @@ Trên Windows, người dùng chỉ cần tải toàn bộ thư mục xuống r�
 1. `setup.cmd` — tự cài Node.js nếu thiếu, tạo `.env` và cài toàn bộ dependency.
 2. `start.cmd` — tự mở backend và ứng dụng web.
 
-Trong VS Code có thể nhấn **F5**, chọn **iVehicle: Run Full Stack** để chạy toàn bộ quy trình.
+Trong VS Code nhấn **F5** để chạy cấu hình **iVehicle: Chrome (Full Stack)**. VS Code tự chuẩn bị backend, Expo Web và mở Chrome tại `http://localhost:8081` khi sẵn sàng.
 
 ### Chạy thủ công
 
