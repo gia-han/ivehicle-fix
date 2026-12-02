@@ -273,8 +273,15 @@ export function makeContext(app: FastifyInstance, options: AppOptions) {
     if (!rows[0]) return null;
     notices.emit("notice", { actorId: a.actor?.id ?? null, vehicleId: null, kind: a.kind === "sos" ? "sos" : "dispatch", text: to.level === "admin" ? `[Chuyển admin] ${a.text}` : a.text });
     if (!to.ids.length) app.log.warn({ kind: a.kind }, "alert has no recipient: nobody on duty and no admin account");
-    const message: PushMessage = { title: a.kind === "sos" ? "SOS" : to.level === "admin" ? "Cần admin xử lý" : "Cần điều phối", body: a.text, data: { kind: a.kind, alertId: rows[0].id, ...(a.jobId ? { jobId: a.jobId } : {}) } };
-    for (const id of to.ids) webPushTo(id, message);
+    const message: PushMessage = {
+      title: a.kind === "sos" ? "SOS" : to.level === "admin" ? "Cần admin xử lý" : "Cần điều phối",
+      body: a.text,
+      data: { kind: a.kind, alertId: rows[0].id, ...(a.jobId ? { jobId: a.jobId } : {}), ...(a.sosId ? { sosId: a.sosId } : {}) },
+    };
+    for (const id of to.ids) {
+      webPushTo(id, message);
+      pushTo(id, message);
+    }
     return rows[0].id as string;
   }
 

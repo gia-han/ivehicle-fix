@@ -4,7 +4,7 @@ import QRCode from 'react-native-qrcode-svg';
 import { ApiError, api, photoSource } from '../api';
 import { directionsUrl } from '../geo';
 import type {
-  AuditEntry, Branch, GarageActivity, GarageBooking, GarageDutyOverview, GarageExpense, GarageMaintenance,
+  AuditEntry, Branch, GarageActivity, GarageDutyOverview, GarageExpense,
   GarageSosAlert, GarageVehicle, Job, Part, RepairProposal, RepairProposalInput, Role, WeeklyHours,
   StockItem, StockMovement, User, Van,
 } from '../types';
@@ -13,14 +13,13 @@ import { c, t } from '../theme';
 import { Button, ErrorText, Field, LargeTitle, NavBar, Notice, Pill, Row, Screen, Section, Segmented, Sheet, Spinner } from '../ui';
 
 type Props = { user: User; onSettings: () => void };
-type Tab = 'overview' | 'dispatch' | 'bookings' | 'customers' | 'fleet' | 'stock' | 'move' | 'ledger';
+type Tab = 'overview' | 'dispatch' | 'customers' | 'fleet' | 'stock' | 'move' | 'ledger';
 type Queue = 'open' | 'waiting' | 'closed';
-type VehicleTab = 'quotes' | 'service' | 'costs' | 'history' | 'rescue';
+type VehicleTab = 'quotes' | 'costs' | 'history' | 'rescue';
 type MoveKind = 'receive' | 'transfer' | 'writeOff';
 type Candidate = Awaited<ReturnType<typeof api.jobCandidates>>[number];
 type VehicleRecords = {
   vehicle: GarageVehicle;
-  maintenance: GarageMaintenance[];
   expenses: GarageExpense[];
   activities: GarageActivity[];
   proposals: RepairProposal[];
@@ -31,7 +30,6 @@ type NoteAction =
   | { kind: 'quoteDecision'; id: string; approve: boolean }
   | { kind: 'acceptance'; id: string; accept: boolean }
   | { kind: 'resolveSos'; id: string }
-  | { kind: 'cancelBooking'; id: string };
 type WorkspaceSheet =
   | { kind: 'assign'; job: Job }
   | { kind: 'note'; action: NoteAction }
@@ -42,13 +40,13 @@ type WorkspaceSheet =
   | { kind: 'van' }
   | { kind: 'branchHours'; branch: Branch };
 type GarageData = {
-  jobs: Job[]; bookings: GarageBooking[]; vehicles: GarageVehicle[]; vans: Van[]; duty: GarageDutyOverview | null;
+  jobs: Job[]; vehicles: GarageVehicle[]; vans: Van[]; duty: GarageDutyOverview | null;
   sos: GarageSosAlert[]; branches: Branch[]; stock: StockItem[]; parts: Part[]; movements: StockMovement[];
   users: User[]; audit: AuditEntry[];
 };
 
 const emptyData: GarageData = {
-  jobs: [], bookings: [], vehicles: [], vans: [], duty: null, sos: [], branches: [], stock: [], parts: [], movements: [], users: [], audit: [],
+  jobs: [], vehicles: [], vans: [], duty: null, sos: [], branches: [], stock: [], parts: [], movements: [], users: [], audit: [],
 };
 const openStatuses = new Set<Job['status']>(['requested', 'assigned', 'en_route', 'on_site', 'quote_review', 'quote_sent', 'in_progress', 'awaiting_acceptance']);
 const busyStatuses = new Set<Job['status']>(['assigned', 'en_route', 'on_site', 'quote_review', 'quote_sent', 'in_progress']);
@@ -56,9 +54,6 @@ const statusNames: Record<Job['status'], string> = {
   requested: 'Chờ điều phối', assigned: 'Đã giao', en_route: 'Đang tới', on_site: 'Đã tới',
   quote_review: 'Chờ duyệt giá', quote_sent: 'Chờ khách duyệt', in_progress: 'Đang xử lý',
   awaiting_acceptance: 'Chờ nghiệm thu', completed: 'Hoàn tất', unresolved: 'Chưa xử lý được', cancelled: 'Đã hủy',
-};
-const bookingNames: Record<GarageBooking['status'], string> = {
-  requested: 'Chờ xác nhận', confirmed: 'Đã xác nhận', completed: 'Hoàn tất', cancelled: 'Đã hủy',
 };
 const quoteNames: Record<string, string> = { proposed: 'Chờ điều phối', sent: 'Chờ khách', approved: 'Khách đã duyệt', rejected: 'Bị trả lại', superseded: 'Đã thay thế' };
 const severityNames: Record<RepairProposal['severity'], string> = { good: 'Tốt', monitor: 'Theo dõi', attention: 'Cần chú ý', critical: 'Nguy cấp' };
@@ -82,8 +77,7 @@ const permissions = [
   ['Hủy việc cứu hộ', 'Có', 'Không', 'Không', 'Có'],
   ['Quản lý đội xe', 'Có', 'Xem', 'Chọn xe khi vào ca', 'Có'],
   ['Vào ca / hết ca', 'Có', 'Không', 'Có', 'Vào ca; buộc kết thúc ca người khác'],
-  ['Lịch hẹn: xác nhận, hoàn tất, hủy', 'Có', 'Không', 'Không', 'Có'],
-  ['Hồ sơ xe khách, báo giá, ghi bảo dưỡng', 'Có', 'Không', 'Không', 'Có'],
+  ['Hồ sơ xe khách và báo giá', 'Có', 'Không', 'Không', 'Có'],
   ['Xem tồn kho', 'Xem', 'Có', 'Xe của mình', 'Có'],
   ['Nhập, chuyển, xuất hủy, thêm vật tư cứu hộ', 'Không', 'Có', 'Không', 'Có'],
   ['Duyệt báo giá cứu hộ, quyết định thay khách', 'Có', 'Không', 'Lập báo giá', 'Có'],
@@ -95,21 +89,16 @@ const permissions = [
 
 const money = (amount: number) => `${amount.toLocaleString('vi-VN')} đ`;
 const when = (value: string) => new Date(value).toLocaleString('vi-VN', { dateStyle: 'medium', timeStyle: 'short' });
-const today = () => {
-  const date = new Date();
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
-};
 const errorMessage = (error: unknown, fallback: string) => error instanceof ApiError || error instanceof Error ? error.message : fallback;
 
 async function loadGarageData(role: Role, vehicleQuery: string): Promise<GarageData> {
   const dispatch = role === 'staff' || role === 'admin';
   const warehouse = role === 'warehouse' || role === 'admin';
   const [
-    branches, jobs, bookings, vehicles, vans, duty, sos, stock, parts, movements, users, audit,
+    branches, jobs, vehicles, vans, duty, sos, stock, parts, movements, users, audit,
   ] = await Promise.all([
     api.catalogBranches(),
     dispatch ? api.jobs() : Promise.resolve([] as Job[]),
-    dispatch ? api.staffBookings() : Promise.resolve([] as GarageBooking[]),
     dispatch ? api.searchGarageVehicles(vehicleQuery) : Promise.resolve([] as GarageVehicle[]),
     dispatch || warehouse ? api.allVans() : Promise.resolve([] as Van[]),
     dispatch ? api.staffDuty() : Promise.resolve(null),
@@ -120,7 +109,7 @@ async function loadGarageData(role: Role, vehicleQuery: string): Promise<GarageD
     role === 'admin' ? api.users() : Promise.resolve([] as User[]),
     role === 'admin' ? api.adminAudit() : Promise.resolve([] as AuditEntry[]),
   ]);
-  return { branches, jobs, bookings, vehicles, vans, duty, sos, stock, parts, movements, users, audit };
+  return { branches, jobs, vehicles, vans, duty, sos, stock, parts, movements, users, audit };
 }
 
 function MapBoard({ data, selectedJobId, onSelectJob, onOpenMap }: {
@@ -271,8 +260,6 @@ export function GarageWorkspace({ user, onSettings }: Props) {
   const [candidateLoading, setCandidateLoading] = useState(false);
   const [assignNote, setAssignNote] = useState('');
   const [noteDraft, setNoteDraft] = useState('');
-  const [bookingFilter, setBookingFilter] = useState<'todo' | 'upcoming' | 'done' | 'all'>('todo');
-  const [bookingBranch, setBookingBranch] = useState('');
   const [vehicleQuery, setVehicleQuery] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
   const [vehicleRecords, setVehicleRecords] = useState<VehicleRecords | null>(null);
@@ -280,9 +267,6 @@ export function GarageWorkspace({ user, onSettings }: Props) {
   const [quoteDraft, setQuoteDraft] = useState<RepairProposalInput>({
     component: '', condition: '', severity: 'attention', recommendation: '',
     lines: [{ title: '', kind: 'part', quantity: 1, unitPriceVnd: 0 }],
-  });
-  const [maintenanceDraft, setMaintenanceDraft] = useState({
-    title: '', date: today(), odometer: '', intervalDays: '180', intervalKm: '10000', costVnd: '',
   });
   const [stockQuery, setStockQuery] = useState('');
   const [ledgerFilter, setLedgerFilter] = useState('all');
@@ -299,7 +283,7 @@ export function GarageWorkspace({ user, onSettings }: Props) {
   const tabs = useMemo<[Tab, string][]>(() => {
     const list: [Tab, string][] = [];
     if (user.role === 'admin') list.push(['overview', 'Tổng quan']);
-    if (isDispatch) list.push(['dispatch', 'Điều phối'], ['bookings', 'Lịch hẹn'], ['customers', 'Khách & xe'], ['fleet', 'Đội xe']);
+    if (isDispatch) list.push(['dispatch', 'Điều phối'], ['customers', 'Khách & xe'], ['fleet', 'Đội xe']);
     if (isWarehouse) list.push(['stock', 'Tồn kho'], ['move', 'Nhập & chuyển'], ['ledger', 'Sổ kho']);
     return list;
   }, [isDispatch, isWarehouse, user.role]);
@@ -394,8 +378,7 @@ export function GarageWorkspace({ user, onSettings }: Props) {
       else if (action.kind === 'quoteReview') await api.reviewJobQuote(action.id, action.approve, note);
       else if (action.kind === 'quoteDecision') await api.decideJobQuote(action.id, action.approve, note);
       else if (action.kind === 'acceptance') await api.acceptJobWork(action.id, action.accept, note);
-      else if (action.kind === 'resolveSos') await api.resolveSos(action.id, note);
-      else await api.updateBookingStatus(action.id, 'cancelled', note);
+      else await api.resolveSos(action.id, note);
     });
   }
 
@@ -404,17 +387,6 @@ export function GarageWorkspace({ user, onSettings }: Props) {
       { text: 'Giữ lại', style: 'cancel' },
       { text: 'Tiếp tục', style: 'destructive', onPress: () => showNote({ kind: 'cancelJob', id: job.id }) },
     ]);
-  }
-
-  function updateBooking(booking: GarageBooking, status: 'confirmed' | 'completed' | 'cancelled') {
-    if (status === 'cancelled') {
-      Alert.alert('Hủy lịch hẹn?', 'Khách sẽ thấy ghi chú trong ứng dụng.', [
-        { text: 'Giữ lịch', style: 'cancel' },
-        { text: 'Tiếp tục', style: 'destructive', onPress: () => showNote({ kind: 'cancelBooking', id: booking.id }) },
-      ]);
-    } else {
-      void runAction(() => api.updateBookingStatus(booking.id, status));
-    }
   }
 
   async function findVehicle(id: string, hint?: string) {
@@ -428,10 +400,10 @@ export function GarageWorkspace({ user, onSettings }: Props) {
     await runAction(async () => {
       const vehicle = await findVehicle(id, hint);
       if (!vehicle) throw new Error('Không tìm thấy xe trong hồ sơ gara. Tìm lại theo biển số hoặc email khách.');
-      const [maintenance, expenses, activities, proposals] = await Promise.all([
-        api.garageVehicleMaintenance(id), api.garageVehicleExpenses(id), api.garageVehicleActivities(id), api.garageVehicleProposals(id),
+      const [expenses, activities, proposals] = await Promise.all([
+        api.garageVehicleExpenses(id), api.garageVehicleActivities(id), api.garageVehicleProposals(id),
       ]);
-      setVehicleRecords({ vehicle, maintenance, expenses, activities, proposals });
+      setVehicleRecords({ vehicle, expenses, activities, proposals });
       setVehicleTab('quotes');
       setQuoteDraft({ component: '', condition: '', severity: 'attention', recommendation: '', lines: [{ title: '', kind: 'part', quantity: 1, unitPriceVnd: 0 }] });
       setTab('customers');
@@ -453,32 +425,6 @@ export function GarageWorkspace({ user, onSettings }: Props) {
     setTab('move');
   }
 
-  async function saveMaintenance() {
-    if (!vehicleRecords) return;
-    const odometer = Number(maintenanceDraft.odometer);
-    const intervalDays = Number(maintenanceDraft.intervalDays);
-    const intervalKm = Number(maintenanceDraft.intervalKm);
-    const costVnd = maintenanceDraft.costVnd ? Number(maintenanceDraft.costVnd) : 0;
-    if (!maintenanceDraft.title.trim() || !maintenanceDraft.date || !Number.isSafeInteger(odometer) || odometer < vehicleRecords.vehicle.odometer ||
-      !Number.isSafeInteger(intervalDays) || intervalDays < 1 || intervalDays > 3650 || !Number.isSafeInteger(intervalKm) || intervalKm < 100 || intervalKm > 200000 ||
-      !Number.isSafeInteger(costVnd) || costVnd < 0) {
-      setError('Kiểm tra hạng mục, ngày, ODO (không nhỏ hơn ODO hiện tại), chu kỳ và chi phí.');
-      return;
-    }
-    await runAction(async () => {
-      await api.addGarageMaintenance(vehicleRecords.vehicle.id, {
-        title: maintenanceDraft.title.trim(), performedAt: new Date(`${maintenanceDraft.date}T09:00:00+07:00`).toISOString(),
-        odometer, intervalDays, intervalKm, costVnd,
-      });
-      const [maintenance, expenses, activities, proposals] = await Promise.all([
-        api.garageVehicleMaintenance(vehicleRecords.vehicle.id), api.garageVehicleExpenses(vehicleRecords.vehicle.id),
-        api.garageVehicleActivities(vehicleRecords.vehicle.id), api.garageVehicleProposals(vehicleRecords.vehicle.id),
-      ]);
-      setVehicleRecords({ ...vehicleRecords, maintenance, expenses, activities, proposals });
-      setMaintenanceDraft({ title: '', date: today(), odometer: '', intervalDays: '180', intervalKm: '10000', costVnd: '' });
-    });
-  }
-
   async function saveProposal() {
     if (!vehicleRecords) return;
     const lines = quoteDraft.lines.map((line) => ({
@@ -493,11 +439,11 @@ export function GarageWorkspace({ user, onSettings }: Props) {
     const proposal: RepairProposalInput = { ...quoteDraft, component: quoteDraft.component.trim(), condition: quoteDraft.condition.trim(), recommendation: quoteDraft.recommendation.trim(), lines };
     await runAction(async () => {
       await api.addRepairProposal(vehicleRecords.vehicle.id, proposal);
-      const [maintenance, expenses, activities, proposals] = await Promise.all([
-        api.garageVehicleMaintenance(vehicleRecords.vehicle.id), api.garageVehicleExpenses(vehicleRecords.vehicle.id),
-        api.garageVehicleActivities(vehicleRecords.vehicle.id), api.garageVehicleProposals(vehicleRecords.vehicle.id),
+      const [expenses, activities, proposals] = await Promise.all([
+        api.garageVehicleExpenses(vehicleRecords.vehicle.id), api.garageVehicleActivities(vehicleRecords.vehicle.id),
+        api.garageVehicleProposals(vehicleRecords.vehicle.id),
       ]);
-      setVehicleRecords({ ...vehicleRecords, maintenance, expenses, activities, proposals });
+      setVehicleRecords({ ...vehicleRecords, expenses, activities, proposals });
       setQuoteDraft({ component: '', condition: '', severity: 'attention', recommendation: '', lines: [{ title: '', kind: 'part', quantity: 1, unitPriceVnd: 0 }] });
     });
   }
@@ -574,12 +520,6 @@ export function GarageWorkspace({ user, onSettings }: Props) {
   const currentDay = new Date(currentTime).toDateString();
   const completedToday = jobs.filter((job) => job.status === 'completed' && new Date(job.updatedAt).toDateString() === currentDay).length;
   const staffedVans = data.vans.filter((van) => van.technicianId).length;
-  const filteredBookings = data.bookings.filter((booking) =>
-    (!bookingBranch || booking.branchId === bookingBranch) &&
-    (bookingFilter === 'all' ||
-      bookingFilter === 'todo' && booking.status === 'requested' ||
-      bookingFilter === 'upcoming' && ['requested', 'confirmed'].includes(booking.status) ||
-      bookingFilter === 'done' && ['completed', 'cancelled'].includes(booking.status)));
   const filteredMovements = data.movements.filter((movement) => ledgerFilter === 'all' || movement.reason === ledgerFilter);
   const filteredParts = data.parts.filter((part) => !stockQuery.trim() ||
     part.name.toLowerCase().includes(stockQuery.trim().toLowerCase()) || part.sku.toLowerCase().includes(stockQuery.trim().toLowerCase()));
@@ -597,7 +537,7 @@ export function GarageWorkspace({ user, onSettings }: Props) {
           <Notice tone="warn">{overdueJobs ? `${overdueJobs} yêu cầu đang chờ quá 15 phút. ` : ''}{staffDuty.hotline ? `Không có kỹ thuật viên trong ca; gọi hotline ${staffDuty.hotline}.` : 'Không có kỹ thuật viên trong ca và chưa cấu hình hotline.'}</Notice>
         </View> : null}
       </Section>
-      <View style={{ marginTop: 8 }}><Notice tone="warn">Thông báo đẩy chưa được nối vào app native; cảnh báo gara cập nhật khi app đang mở.</Notice></View>
+      {Platform.OS === 'android' ? <View style={{ marginTop: 8 }}><Notice tone="warn">Thông báo đẩy Android cần cấu hình Firebase Cloud Messaging; cảnh báo vẫn làm mới khi app đang mở.</Notice></View> : null}
     </>
   ) : null;
 
@@ -708,28 +648,16 @@ export function GarageWorkspace({ user, onSettings }: Props) {
     </>;
   };
 
-  const bookingRows = filteredBookings.map((booking) => <View key={booking.id}>
-    <Row label={`${when(booking.startsAt)} · ${booking.code}`} value={booking.status === 'requested' ? 'Chờ xác nhận' : bookingNames[booking.status]} />
-    <Row label={`${booking.vehicle.plateNumber} · ${booking.vehicle.manufacturer} ${booking.vehicle.model}`}
-      value={booking.owner.displayName || booking.owner.email || 'Khách'}
-      onPress={() => void openVehicle(booking.vehicleId, booking.vehicle.plateNumber)} chevron />
-    <Row label={booking.packageTitle} value={`${booking.branchName} · ${money(booking.priceVnd)}`} />
-    {booking.status === 'requested' ? <Row><Button label="Xác nhận lịch" busy={busy} onPress={() => updateBooking(booking, 'confirmed')} /></Row> : null}
-    {booking.status === 'confirmed' ? <Row><Button label="Ghi hoàn tất" tone="tinted" busy={busy} onPress={() => updateBooking(booking, 'completed')} /></Row> : null}
-    {booking.status === 'requested' || booking.status === 'confirmed' ? <Row><Button label="Hủy lịch hẹn" tone="destructive" disabled={busy} onPress={() => updateBooking(booking, 'cancelled')} /></Row> : null}
-  </View>);
-
   const vehicleDetail = vehicleRecords ? (() => {
     const vehicle = vehicleRecords.vehicle;
     const jobsForVehicle = jobs.filter((job) => job.vehicleId === vehicle.id);
-    const bookingsForVehicle = data.bookings.filter((booking) => booking.vehicleId === vehicle.id);
     return <>
       <Section title="Hồ sơ xe">
         <Row label={`${vehicle.plateNumber} · ${vehicle.manufacturer} ${vehicle.model} ${vehicle.modelYear}`} value={`${vehicle.odometer.toLocaleString('vi-VN')} km`} />
         <Row label="Chủ xe" value={`${vehicle.owner.displayName || 'Khách'} · ${vehicle.owner.email ?? ''}`} />
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, padding: 10 }}>
           {([
-            ['quotes', 'Báo giá'], ['service', 'Bảo dưỡng'], ['costs', 'Chi phí'], ['history', 'Hoạt động'], ['rescue', 'Cứu hộ & lịch'],
+            ['quotes', 'Báo giá'], ['costs', 'Chi phí'], ['history', 'Hoạt động'], ['rescue', 'Cứu hộ'],
           ] as [VehicleTab, string][]).map(([key, title]) => <Pressable key={key} accessibilityRole="button" accessibilityState={{ selected: vehicleTab === key }}
             onPress={() => setVehicleTab(key)} style={{ backgroundColor: vehicleTab === key ? c.tintFill : c.field, paddingHorizontal: 12, paddingVertical: 9, borderRadius: 18 }}>
             <Text style={[t.footnote, { color: vehicleTab === key ? '#fff' : c.label, fontWeight: '600' }]}>{title}</Text>
@@ -765,23 +693,6 @@ export function GarageWorkspace({ user, onSettings }: Props) {
           <Row><Button label="Gửi báo giá cho khách" busy={busy} onPress={() => void saveProposal()} /></Row>
         </Section>
       </> : null}
-      {vehicleTab === 'service' ? <>
-        <Section title="Lịch sử bảo dưỡng">
-          {vehicleRecords.maintenance.length ? vehicleRecords.maintenance.map((record) => <View key={record.id}>
-            <Row label={`${when(record.performedAt)} · ${record.title}`} value={`${record.odometer.toLocaleString('vi-VN')} km`} />
-            <Row label={`Chu kỳ ${record.intervalDays} ngày / ${record.intervalKm.toLocaleString('vi-VN')} km`} value={record.costVnd ? money(record.costVnd) : '—'} />
-          </View>) : <Row label="Chưa có lần bảo dưỡng nào." />}
-        </Section>
-        <Section title="Ghi bảo dưỡng gara vừa làm">
-          <Field label="Hạng mục" value={maintenanceDraft.title} onChangeText={(title) => setMaintenanceDraft({ ...maintenanceDraft, title })} maxLength={100} placeholder="Ví dụ: Thay dầu máy" />
-          <Field label="Ngày làm (YYYY-MM-DD)" value={maintenanceDraft.date} onChangeText={(date) => setMaintenanceDraft({ ...maintenanceDraft, date })} />
-          <Field label="ODO (km)" value={maintenanceDraft.odometer} onChangeText={(odometer) => setMaintenanceDraft({ ...maintenanceDraft, odometer })} keyboardType="number-pad" placeholder={`${vehicle.odometer}`} />
-          <Field label="Chu kỳ (ngày)" value={maintenanceDraft.intervalDays} onChangeText={(intervalDays) => setMaintenanceDraft({ ...maintenanceDraft, intervalDays })} keyboardType="number-pad" />
-          <Field label="Chu kỳ (km)" value={maintenanceDraft.intervalKm} onChangeText={(intervalKm) => setMaintenanceDraft({ ...maintenanceDraft, intervalKm })} keyboardType="number-pad" />
-          <Field label="Chi phí (VND, không bắt buộc)" value={maintenanceDraft.costVnd} onChangeText={(costVnd) => setMaintenanceDraft({ ...maintenanceDraft, costVnd })} keyboardType="number-pad" />
-          <Row><Button label="Lưu bảo dưỡng" busy={busy} onPress={() => void saveMaintenance()} /></Row>
-        </Section>
-      </> : null}
       {vehicleTab === 'costs' ? <Section title="Chi phí">
         {vehicleRecords.expenses.length ? <>
           {vehicleRecords.expenses.map((expense) => <Row key={expense.id} label={`${when(expense.spentAt)} · ${expense.title}`} value={money(expense.amountVnd)} />)}
@@ -795,9 +706,6 @@ export function GarageWorkspace({ user, onSettings }: Props) {
         <Section title="Cứu hộ">
           {jobsForVehicle.length ? jobsForVehicle.map((job) => <Row key={job.id} label={`${job.vehicle.plateNumber} · ${when(job.createdAt)} · ${job.technician?.displayName ?? 'Chưa giao'}`}
             value={`${statusNames[job.status]} · ${money(job.estimateVnd)}`} onPress={() => { setQueue(openStatuses.has(job.status) ? 'open' : 'closed'); setSelectedJobId(job.id); setTab('dispatch'); }} chevron />) : <Row label="Không có cứu hộ trong dữ liệu gần đây." />}
-        </Section>
-        <Section title="Lịch hẹn">
-          {bookingsForVehicle.length ? bookingsForVehicle.map((booking) => <Row key={booking.id} label={`${when(booking.startsAt)} · ${booking.packageTitle}`} value={bookingNames[booking.status]} />) : <Row label="Chưa có lịch hẹn." />}
         </Section>
       </> : null}
     </>;
@@ -830,7 +738,7 @@ export function GarageWorkspace({ user, onSettings }: Props) {
           <Row label="Hoàn tất hôm nay" value={String(completedToday)} />
           <Row label="Xe đang chạy ca" value={`${staffedVans}/${data.vans.length}`} />
         </Section>
-        <Section title="Giờ hoạt động garage" footer="Lịch lưu trong cơ sở dữ liệu và được dùng cho định tuyến cứu hộ, đặt lịch bảo dưỡng.">
+        <Section title="Giờ hoạt động garage" footer="Lịch giờ của chi nhánh được dùng để định tuyến yêu cầu cứu hộ.">
           {data.branches.map((branch) => <Row key={branch.id} label={branch.name}
             value={`${branch.hoursLabel ?? 'Xem lịch'} · Chỉnh sửa`}
             onPress={() => { setError(null); setSheet({ kind: 'branchHours', branch }); }} chevron />)}
@@ -906,16 +814,6 @@ export function GarageWorkspace({ user, onSettings }: Props) {
         {selectedJob ? jobPanel(selectedJob) : <Section title="Chi tiết việc"><Row label="Chọn một việc trong hàng đợi hoặc bản đồ." /></Section>}
       </> : null}
 
-      {!loading && activeTab === 'bookings' && isDispatch ? <>
-        <Section title="Lịch hẹn dịch vụ">
-          <Segmented options={[['todo', `Chờ xác nhận · ${data.bookings.filter((booking) => booking.status === 'requested').length}`], ['upcoming', 'Sắp tới'], ['done', 'Đã xử lý'], ['all', 'Tất cả']] as const}
-            value={bookingFilter} onChange={setBookingFilter} />
-          <Text style={[t.footnote, { color: c.secondary, paddingHorizontal: 14 }]}>Lọc chi nhánh</Text>
-          <Row label="Mọi chi nhánh" value={!bookingBranch ? 'Đang chọn' : undefined} onPress={() => setBookingBranch('')} />
-          {data.branches.map((branch) => <Row key={branch.id} label={branch.name} value={bookingBranch === branch.id ? 'Đang chọn' : undefined} onPress={() => setBookingBranch(branch.id)} />)}
-          {bookingRows.length ? bookingRows : <Row label="Không có lịch hẹn theo bộ lọc này." />}
-        </Section>
-      </> : null}
 
       {!loading && activeTab === 'customers' && isDispatch ? <>
         <Section title="Khách & xe">
@@ -1049,7 +947,7 @@ export function GarageWorkspace({ user, onSettings }: Props) {
       {sheet?.kind === 'note' ? <Sheet title={sheet.action.kind === 'cancelJob' ? 'Lý do hủy cứu hộ' : sheet.action.kind === 'quoteReview' ? (sheet.action.approve ? 'Ghi chú gửi khách' : 'Lý do trả lại KTV') : sheet.action.kind === 'quoteDecision' ? 'Căn cứ quyết định thay khách' : sheet.action.kind === 'acceptance' ? 'Ghi nhận nghiệm thu' : sheet.action.kind === 'resolveSos' ? 'Ghi chú xử lý SOS' : 'Lý do hủy lịch'} onClose={() => setSheet(null)}>
         <ErrorText text={error} />
         <Field label={sheet.action.kind === 'quoteDecision' || sheet.action.kind === 'acceptance' ? 'Căn cứ (bắt buộc)' : 'Ghi chú'} value={noteDraft} onChangeText={setNoteDraft} maxLength={500} multiline numberOfLines={4} placeholder="Nhập nội dung để lưu vào hồ sơ..." />
-        <Button label="Lưu và xác nhận" busy={busy} tone={sheet.action.kind === 'cancelJob' || sheet.action.kind === 'cancelBooking' ? 'destructive' : 'primary'} onPress={() => void submitNote()} />
+        <Button label="Lưu và xác nhận" busy={busy} tone={sheet.action.kind === 'cancelJob' ? 'destructive' : 'primary'} onPress={() => void submitNote()} />
       </Sheet> : null}
       {sheet?.kind === 'invite' ? <Sheet title="Mời tài khoản gara" onClose={() => setSheet(null)}>
         <ErrorText text={error} />

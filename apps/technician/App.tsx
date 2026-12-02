@@ -1,6 +1,7 @@
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { useCallback, useEffect, useState } from 'react';
+import * as Notifications from 'expo-notifications';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Platform, Text, View } from 'react-native';
 import { api, setOnUnauthorized, setToken } from './src/api';
 import { Jobs } from './src/screens/Jobs';
@@ -15,13 +16,27 @@ import { c, t } from './src/theme';
 import { configProblem } from './src/config';
 import { ErrorBoundary } from './src/ErrorBoundary';
 
+Notifications.setNotificationHandler({
+  handleNotification: async () => ({
+    shouldShowBanner: true,
+    shouldShowList: true,
+    shouldPlaySound: true,
+    shouldSetBadge: false,
+  }),
+});
+
 export default function App() {
   const [ready, setReady] = useState(false);
   const [me, setMe] = useState<User | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const registeredPushToken = useRef<string | null>(null);
 
   const logout = useCallback(() => {
+    if (registeredPushToken.current) {
+      void api.unregisterPushDevice(registeredPushToken.current);
+      registeredPushToken.current = null;
+    }
     setToken(null); setMe(null); setOpenId(null); setSettingsOpen(false);
     void clearToken();
   }, []);
@@ -41,6 +56,33 @@ export default function App() {
       setReady(true);
     })();
   }, [logout]);
+
+  useEffect(() => {
+    if (!me || Platform.OS !== 'ios') return;
+    let active = true;
+    const register = async (rawToken: string) => {
+      const token = rawToken.toLowerCase();
+      if (!/^[0-9a-f]{64,200}$/.test(token)) return;
+      await api.registerPushDevice(token, __DEV__ ? 'sandbox' : 'production');
+      if (active) registeredPushToken.current = token;
+    };
+    const requestPermissionAndRegister = async () => {
+      let permission = await Notifications.getPermissionsAsync();
+      if (!permission.granted) permission = await Notifications.requestPermissionsAsync();
+      if (!active || !permission.granted) return;
+      const deviceToken = await Notifications.getDevicePushTokenAsync();
+      if (active) await register(deviceToken.data);
+    };
+    void requestPermissionAndRegister().catch((error: unknown) => {
+      if (__DEV__) console.warn('APNs registration failed', error);
+    });
+    const tokenListener = Notifications.addPushTokenListener(({ data }) => {
+      void register(data).catch((error: unknown) => {
+        if (__DEV__) console.warn('APNs token refresh failed', error);
+      });
+    });
+    return () => { active = false; tokenListener.remove(); };
+  }, [me]);
 
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof document === 'undefined') return;

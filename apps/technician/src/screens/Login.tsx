@@ -1,16 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, Text, TextInput, View, useColorScheme } from 'react-native';
+import { KeyboardAvoidingView, Platform, Text, TextInput, View, useColorScheme } from 'react-native';
 import * as AppleAuthentication from 'expo-apple-authentication';
 import { ApiError, api } from '../api';
 import type { Role, User } from '../types';
 import { c, t } from '../theme';
-import { Button, ErrorText, Field, Screen, Section, haptic } from '../ui';
+import { Button, ErrorText, Field, Row, Screen, Section, haptic } from '../ui';
 
 export function Login({ onLogin }: { onLogin: (token: string, u: User) => void }) {
   // Chỉ để phát triển: EXPO_PUBLIC_DEV_EMAIL / EXPO_PUBLIC_DEV_CODE điền sẵn form.
   const [email, setEmail] = useState(__DEV__ ? process.env.EXPO_PUBLIC_DEV_EMAIL ?? '' : '');
   const [code, setCode] = useState(__DEV__ ? process.env.EXPO_PUBLIC_DEV_CODE ?? '' : '');
-  const [devRole, setDevRole] = useState<Role>('technician');
   const [devEnabled, setDevEnabled] = useState(false);
   const [healthError, setHealthError] = useState<string | null>(null);
   const [appleAvailable, setAppleAvailable] = useState(false);
@@ -49,11 +48,11 @@ export function Login({ onLogin }: { onLogin: (token: string, u: User) => void }
     } finally { setBusy(false); }
   }
 
-  async function submitDemo() {
-    if (!devEnabled || !email || busy) return;
+  async function submitDemo(demoEmail: string, role: Role) {
+    if (!devEnabled || busy) return;
     setBusy(true); setError(null);
     try {
-      const session = await api.devLogin(email, devRole);
+      const session = await api.devLogin(demoEmail, role);
       haptic.success();
       onLogin(session.token, session.user);
     } catch (e) {
@@ -81,8 +80,12 @@ export function Login({ onLogin }: { onLogin: (token: string, u: User) => void }
     } finally { setBusy(false); }
   }
 
-  const demoRoles: [Role, string][] = [
-    ['customer', 'Khách'], ['technician', 'KTV'], ['staff', 'Điều phối'], ['warehouse', 'Kho'], ['admin', 'Admin'],
+  const demoAccounts: { role: Role; label: string; email: string }[] = [
+    { role: 'customer', label: 'Khách hàng', email: 'demo.customer@example.com' },
+    { role: 'technician', label: 'Kỹ thuật viên', email: 'demo.technician@example.com' },
+    { role: 'staff', label: 'Điều phối', email: 'demo.dispatch@example.com' },
+    { role: 'warehouse', label: 'Kho', email: 'demo.warehouse@example.com' },
+    { role: 'admin', label: 'Quản trị', email: 'demo.admin@example.com' },
   ];
 
   return (
@@ -116,16 +119,14 @@ export function Login({ onLogin }: { onLogin: (token: string, u: User) => void }
         <ErrorText text={healthError} />
         <ErrorText text={appleError} />
         <Button label="Đăng nhập" onPress={submit} busy={busy} disabled={!email || !code} />
-        {devEnabled ? <Section title="Demo đa vai trò" footer="Chỉ hiện khi máy chủ dev bật ALLOW_DEV_LOGIN. Không dùng trên production.">
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, padding: 12 }}>
-            {demoRoles.map(([role, label]) => <Pressable key={role} accessibilityRole="button" accessibilityState={{ selected: devRole === role }}
-              onPress={() => setDevRole(role)} style={{ backgroundColor: devRole === role ? c.tintFill : c.field, borderRadius: 16, paddingHorizontal: 12, paddingVertical: 8 }}>
-              <Text style={[t.footnote, { color: devRole === role ? '#fff' : c.label, fontWeight: '600' }]}>{label}</Text>
-            </Pressable>)}
-          </View>
-          <View style={{ paddingHorizontal: 12, paddingBottom: 12 }}>
-            <Button label={`Vào demo: ${demoRoles.find(([role]) => role === devRole)?.[1]}`} onPress={() => void submitDemo()} busy={busy} disabled={!email} />
-          </View>
+        {devEnabled ? <Section title="Tài khoản demo" footer="Tài khoản được tạo khi chọn lần đầu; chỉ dùng khi máy chủ bật ALLOW_DEV_LOGIN.">
+          {demoAccounts.map((account) => <Row key={account.email}>
+            <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+              <Text style={[t.subhead, { color: c.label, fontWeight: '600' }]}>{account.label}</Text>
+              <Text style={[t.footnote, { color: c.secondary }]}>{account.email}</Text>
+            </View>
+            <Button label="Vào" onPress={() => void submitDemo(account.email, account.role)} busy={busy} style={{ minWidth: 72 }} />
+          </Row>)}
         </Section> : null}
       </Screen>
     </KeyboardAvoidingView>

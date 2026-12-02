@@ -42,6 +42,7 @@ const app = buildApp({
 });
 if (process.env.TEST_LOGIN_EMAIL && process.env.TEST_LOGIN_CODE) app.log.warn("TEST_LOGIN is on: one garage account signs in with a fixed code. Remove TEST_LOGIN_* before real use.");
 if (process.env.ALLOW_DEV_LOGIN === "true") app.log.warn("ALLOW_DEV_LOGIN is on: anyone can sign in with just an email. Never enable this in production.");
+if (!(process.env.APNS_KEY_FILE && process.env.APNS_KEY_ID && process.env.APNS_TEAM_ID)) app.log.warn("APNs push is not configured; native iOS dispatch alerts will not be delivered.");
 if (demoInventorySeeded) app.log.info("Seeded demo rescue inventory and vehicles.");
 
 // SIGHUP: closing the terminal tab; PGlite must close cleanly or its data dir can be left unreadable.

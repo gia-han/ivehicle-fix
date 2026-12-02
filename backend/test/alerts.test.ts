@@ -1,7 +1,7 @@
 // Chuyển cấp cảnh báo: mô phỏng thời gian bằng cách lùi mốc thời gian trong DB (đồng hồ test đứng yên), rồi chạy một lượt quét.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { app, call, city, db, fieldScene, login, webPushes } from "./helpers.ts";
+import { app, call, city, db, fieldScene, login, pushes, webPushes } from "./helpers.ts";
 
 const subscribe = (token: string, name: string) => call("POST", "/staff/push/subscriptions", token, { endpoint: `https://push.example.com/${name}`, keys: { p256dh: "BKey", auth: "auth" } });
 const settle = () => new Promise((r) => setTimeout(r, 30)); // Web Push runs in the background
@@ -11,13 +11,16 @@ const alertsOf = async (jobId: string) => (await db.query("select kind, level, h
 // Chạy đầu tiên: lúc này chưa ai trong ca.
 test("alerts: nobody on shift, a new request goes straight to the admins", async () => {
   const admin = await login("a0-admin@example.com", "admin"), owner = await login("a0-owner@example.com");
+  const nativeToken = "a0".repeat(32);
   await subscribe(admin, "a0-admin");
+  await call("POST", "/me/devices", admin, { token: nativeToken, environment: "sandbox" });
   const car = (await call("POST", "/vehicles", owner, city)).body.id;
   const job = (await call("POST", "/rescue/requests", owner, { vehicleId: car, problem: "battery", latitude: 10.77, longitude: 106.69 })).body;
   assert.equal(job.status, "requested"); // the customer sees a normal request
   assert.deepEqual((await alertsOf(job.id)).map((a) => [a.kind, a.level]), [["no_technician", "admin"]]);
   await settle();
   assert.match(pushedTo("a0-admin")[0]!.message.body, /không có kỹ thuật viên nào trong ca/);
+  assert.deepEqual(pushes.filter((push) => push.device.token === nativeToken).map((push) => push.message.data.kind), ["no_technician"]);
   assert.equal((await call("GET", "/staff/duty", admin)).body.hotline, "0877641933");
   await call("POST", `/rescue/requests/${job.id}/cancel`, admin, { note: "Dọn test" });
 });

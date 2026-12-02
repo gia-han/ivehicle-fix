@@ -1,14 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Alert, Pressable, Text, View } from 'react-native';
 import { api, ApiError } from '../api';
-import type { Booking, Branch, Job, Role, ServicePackage, User, Vehicle } from '../types';
-import { bookingHoursForBranch, hoursLabelForDate } from '../branchHours';
+import type { Job, Role, User, Vehicle } from '../types';
 import { currentPositionResult } from '../tracking';
 import { c, t } from '../theme';
 import { Button, ErrorText, Field, LargeTitle, NavBar, Notice, Pill, Row, Screen, Section, Sheet, Spinner } from '../ui';
 
 type Props = { user: User; onSettings: () => void };
-type Tab = 'home' | 'vehicles' | 'rescue' | 'bookings';
+type Tab = 'home' | 'vehicles' | 'rescue';
 type VehicleDraft = {
   plateNumber: string; manufacturer: string; model: string; modelYear: string; odometer: string;
   vehicleType: Vehicle['vehicleType']; propulsionType: Vehicle['propulsionType']; carSegment: NonNullable<Vehicle['carSegment']>;
@@ -27,38 +26,29 @@ const statusNames: Record<Job['status'], string> = {
   unresolved: 'Chưa xử lý được', cancelled: 'Đã hủy',
 };
 const vnd = (amount: number) => `${amount.toLocaleString('vi-VN')} đ`;
-const localDate = (dayOffset = 0) => new Date(Date.now() + 7 * 60 * 60 * 1000 + dayOffset * 86_400_000).toISOString().slice(0, 10);
 const roleTitle: Record<Role, string> = { customer: 'Khách hàng', staff: 'Điều phối', warehouse: 'Kho', technician: 'Kỹ thuật viên', admin: 'Quản trị' };
-const loadCustomerData = () => Promise.all([api.vehicles(), api.jobs(), api.bookings()]);
+const loadCustomerData = () => Promise.all([api.vehicles(), api.jobs()]);
 
 export function CustomerWorkspace({ user, onSettings }: Props) {
   const [tab, setTab] = useState<Tab>('home');
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
   const [jobs, setJobs] = useState<Job[]>([]);
-  const [bookings, setBookings] = useState<Booking[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [rescueLocationSource, setRescueLocationSource] = useState<'gps' | 'demo' | null>(null);
   const [vehicleSheet, setVehicleSheet] = useState(false);
-  const [bookingSheet, setBookingSheet] = useState(false);
   const [vehicleDraft, setVehicleDraft] = useState<VehicleDraft>({
     plateNumber: '', manufacturer: '', model: '', modelYear: String(new Date().getFullYear()), odometer: '0',
     vehicleType: 'car', propulsionType: 'gasoline', carSegment: 'ab',
   });
   const [selectedVehicle, setSelectedVehicle] = useState('');
   const [selectedProblem, setSelectedProblem] = useState<Job['problem']>('battery');
-  const [packages, setPackages] = useState<ServicePackage[]>([]);
-  const [branches, setBranches] = useState<Branch[]>([]);
-  const [selectedPackage, setSelectedPackage] = useState('');
-  const [selectedBranch, setSelectedBranch] = useState('');
-  const [bookingDate, setBookingDate] = useState(localDate(1));
-  const [bookingHour, setBookingHour] = useState('09');
 
   const refresh = useCallback(async () => {
     try {
-      const [nextVehicles, nextJobs, nextBookings] = await loadCustomerData();
-      setVehicles(nextVehicles); setJobs(nextJobs); setBookings(nextBookings);
+      const [nextVehicles, nextJobs] = await loadCustomerData();
+      setVehicles(nextVehicles); setJobs(nextJobs);
       setSelectedVehicle((current) => nextVehicles.some((v) => v.id === current) ? current : nextVehicles[0]?.id ?? '');
     } catch (e) {
       setError(e instanceof ApiError ? e.message : 'Không tải được dữ liệu tài khoản');
@@ -67,9 +57,9 @@ export function CustomerWorkspace({ user, onSettings }: Props) {
 
   useEffect(() => {
     let active = true;
-    loadCustomerData().then(([nextVehicles, nextJobs, nextBookings]) => {
+    loadCustomerData().then(([nextVehicles, nextJobs]) => {
       if (active) {
-        setVehicles(nextVehicles); setJobs(nextJobs); setBookings(nextBookings);
+        setVehicles(nextVehicles); setJobs(nextJobs);
         setSelectedVehicle(nextVehicles[0]?.id ?? '');
       }
     }).catch((e: unknown) => {
@@ -99,48 +89,6 @@ export function CustomerWorkspace({ user, onSettings }: Props) {
     finally { setBusy(false); }
   };
 
-  const openBooking = async () => {
-    const vehicle = vehicles.find((v) => v.id === selectedVehicle);
-    if (!vehicle) { setError('Thêm hoặc chọn xe trước khi đặt lịch.'); return; }
-    setBusy(true); setError(null);
-    try {
-      const [nextPackages, nextBranches] = await Promise.all([api.catalogPackages(vehicle.serviceClass), api.catalogBranches()]);
-      setPackages(nextPackages); setBranches(nextBranches);
-      setSelectedPackage(nextPackages[0]?.id ?? ''); setSelectedBranch(nextBranches[0]?.id ?? '');
-      const nextDate = localDate(1);
-      const firstHour = bookingHoursForBranch(nextBranches[0], nextDate)[0] ?? 9;
-      setBookingDate(nextDate); setBookingHour(String(firstHour).padStart(2, '0')); setBookingSheet(true);
-    } catch (e) { setError(e instanceof ApiError ? e.message : 'Không tải được lịch dịch vụ'); }
-    finally { setBusy(false); }
-  };
-
-  const createBooking = async () => {
-    const vehicle = vehicles.find((v) => v.id === selectedVehicle);
-    const hour = Number(bookingHour);
-    const branch = branches.find((item) => item.id === selectedBranch);
-    const startsAt = new Date(`${bookingDate}T${String(hour).padStart(2, '0')}:00:00+07:00`);
-    const [year, month, day] = bookingDate.split('-').map(Number);
-    const calendarDate = new Date(Date.UTC(year, month - 1, day));
-    const validDate = /^\d{4}-\d{2}-\d{2}$/.test(bookingDate)
-      && calendarDate.getUTCFullYear() === year && calendarDate.getUTCMonth() === month - 1 && calendarDate.getUTCDate() === day;
-    const now = Date.now();
-    if (!vehicle || !selectedPackage || !branch || !validDate
-      || !Number.isInteger(hour) || !bookingHoursForBranch(branch, bookingDate).includes(hour)
-      || !Number.isFinite(startsAt.getTime()) || startsAt.getTime() <= now || startsAt.getTime() > now + 30 * 86_400_000) {
-      setError('Chọn xe, gói dịch vụ, chi nhánh và giờ hợp lệ.');
-      return;
-    }
-    setBusy(true); setError(null);
-    try {
-      await api.createBooking({
-        vehicleId: vehicle.id, packageId: selectedPackage, branchId: selectedBranch,
-        startsAt: startsAt.toISOString(),
-      });
-      setBookingSheet(false); setTab('bookings'); await refresh();
-    } catch (e) { setError(e instanceof ApiError ? e.message : 'Không đặt được lịch'); }
-    finally { setBusy(false); }
-  };
-
   const act = async (fn: () => Promise<unknown>) => {
     setBusy(true); setError(null);
     try { await fn(); await refresh(); }
@@ -161,9 +109,7 @@ export function CustomerWorkspace({ user, onSettings }: Props) {
     finally { setBusy(false); }
   };
 
-  const tabs: [Tab, string][] = [['home', 'Tổng quan'], ['vehicles', 'Xe'], ['rescue', 'Cứu hộ'], ['bookings', 'Lịch hẹn']];
-  const activeBranch = branches.find((branch) => branch.id === selectedBranch);
-  const bookingHours = bookingHoursForBranch(activeBranch, bookingDate);
+  const tabs: [Tab, string][] = [['home', 'Tổng quan'], ['vehicles', 'Xe'], ['rescue', 'Cứu hộ']];
   const propulsionOptions: [Vehicle['propulsionType'], string][] = vehicleDraft.vehicleType === 'car'
     ? [['gasoline', 'Xăng'], ['diesel', 'Dầu diesel'], ['hybrid', 'Hybrid'], ['electric', 'Điện']]
     : vehicleDraft.vehicleType === 'motorcycle'
@@ -205,7 +151,7 @@ export function CustomerWorkspace({ user, onSettings }: Props) {
       <ErrorText text={error} />
       {loading ? <Spinner label="Đang tải dữ liệu..." /> : null}
       {!loading && tab === 'home' ? <>
-        <Section title="Phương tiện" footer={vehicles.length ? 'Dữ liệu xe được đồng bộ với tài khoản của bạn.' : 'Thêm xe để đặt lịch dịch vụ hoặc gọi cứu hộ.'}>
+        <Section title="Phương tiện" footer={vehicles.length ? 'Dữ liệu xe được đồng bộ với tài khoản của bạn.' : 'Thêm xe để gọi cứu hộ.'}>
           {vehicles.length ? vehicles.slice(0, 3).map((vehicle) => <Row key={vehicle.id} label={`${vehicle.manufacturer} ${vehicle.model}`} value={vehicle.plateNumber} />) : <Row label="Chưa có xe" />}
           <Row><Button label="Thêm xe" tone="tinted" onPress={() => setVehicleSheet(true)} style={{ flex: 1 }} /></Row>
         </Section>
@@ -213,11 +159,6 @@ export function CustomerWorkspace({ user, onSettings }: Props) {
           {jobs.filter((job) => !['completed', 'unresolved', 'cancelled'].includes(job.status)).length
             ? jobs.filter((job) => !['completed', 'unresolved', 'cancelled'].includes(job.status)).slice(0, 3).map(jobRow)
             : <Row label="Không có yêu cầu đang mở" />}
-        </Section>
-        <Section title="Lịch hẹn sắp tới">
-          {bookings.filter((booking) => ['requested', 'confirmed'].includes(booking.status)).slice(0, 3).map((booking) =>
-            <Row key={booking.id} label={`${booking.packageTitle} · ${booking.branchName}`} value={new Date(booking.startsAt).toLocaleString('vi-VN')} />)}
-          {!bookings.some((booking) => ['requested', 'confirmed'].includes(booking.status)) ? <Row label="Chưa có lịch sắp tới" /> : null}
         </Section>
       </> : null}
       {!loading && tab === 'vehicles' ? <Section title="Xe của tôi">
@@ -242,17 +183,6 @@ export function CustomerWorkspace({ user, onSettings }: Props) {
           </> : <Row label="Cần thêm xe trước khi gọi cứu hộ" onPress={() => setVehicleSheet(true)} chevron />}
         </Section>
         <Section title="Theo dõi yêu cầu">{jobs.length ? jobs.map(jobRow) : <Row label="Chưa có yêu cầu cứu hộ" />}</Section>
-      </> : null}
-      {!loading && tab === 'bookings' ? <>
-        <Section title="Lịch bảo dưỡng">
-          <Row><Button label="Đặt lịch mới" busy={busy} disabled={!vehicles.length} onPress={() => void openBooking()} style={{ flex: 1 }} /></Row>
-          {bookings.length ? bookings.map((booking) => <View key={booking.id}>
-            <Row label={`${booking.packageTitle} · ${booking.branchName}`} value={`${new Date(booking.startsAt).toLocaleString('vi-VN')} · ${vnd(booking.priceVnd)}`} />
-            {['requested', 'confirmed'].includes(booking.status) ? <Row><Button label="Hủy lịch" tone="destructive" disabled={busy} onPress={() => Alert.alert('Hủy lịch hẹn?', booking.code, [
-              { text: 'Không', style: 'cancel' }, { text: 'Hủy lịch', style: 'destructive', onPress: () => { void act(() => api.cancelBooking(booking.id)); } },
-            ])} style={{ flex: 1 }} /></Row> : null}
-          </View>) : <Row label="Chưa có lịch hẹn" />}
-        </Section>
       </> : null}
       {vehicleSheet ? <Sheet title="Thêm xe" onClose={() => setVehicleSheet(false)}>
         <Text style={[t.footnote, { color: c.secondary, marginBottom: 8 }]}>Loại xe</Text>
@@ -282,36 +212,6 @@ export function CustomerWorkspace({ user, onSettings }: Props) {
         <Field label="Năm sản xuất" value={vehicleDraft.modelYear} onChangeText={(modelYear) => setVehicleDraft({ ...vehicleDraft, modelYear })} keyboardType="number-pad" />
         <Field label="Số km hiện tại" value={vehicleDraft.odometer} onChangeText={(odometer) => setVehicleDraft({ ...vehicleDraft, odometer })} keyboardType="number-pad" />
         <Button label="Lưu xe" busy={busy} onPress={() => void saveVehicle()} />
-      </Sheet> : null}
-      {bookingSheet ? <Sheet title="Đặt lịch bảo dưỡng" onClose={() => setBookingSheet(false)}>
-        <Text style={[t.footnote, { color: c.secondary, marginBottom: 8 }]}>Gói dịch vụ</Text>
-        {packages.map((pkg) => <Row key={pkg.id}>
-          <Pressable accessibilityRole="button" accessibilityState={{ selected: selectedPackage === pkg.id }} onPress={() => setSelectedPackage(pkg.id)}
-            style={{ flex: 1, minHeight: 50, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingVertical: 6 }}>
-            <View style={{ flex: 1, gap: 3 }}>
-              <Text style={[t.body, { color: c.label, fontWeight: '600' }]}>{pkg.title}</Text>
-              <Text style={[t.footnote, { color: c.secondary }]}>{pkg.detail}</Text>
-            </View>
-            <Text style={[t.subhead, { color: selectedPackage === pkg.id ? c.tint : c.label }]}>{vnd(pkg.priceVnd)}</Text>
-          </Pressable>
-        </Row>)}
-        <Text style={[t.footnote, { color: c.secondary, marginTop: 12, marginBottom: 8 }]}>Chi nhánh</Text>
-        {branches.map((branch) => <Row key={branch.id} label={branch.name}
-          value={`${hoursLabelForDate(branch.weeklyHours, bookingDate)} · ${branch.address}`} onPress={() => {
-            setSelectedBranch(branch.id);
-            const available = bookingHoursForBranch(branch, bookingDate);
-            setBookingHour(String(available.includes(Number(bookingHour)) ? Number(bookingHour) : available[0] ?? 9).padStart(2, '0'));
-          }} />)}
-        <Field label="Ngày (YYYY-MM-DD)" value={bookingDate} onChangeText={setBookingDate} autoCapitalize="none" />
-        <Text style={[t.footnote, { color: c.secondary, marginBottom: 8 }]}>Giờ bắt đầu</Text>
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 14 }}>
-          {bookingHours.map((hour) => <Pressable key={hour} accessibilityRole="button" accessibilityState={{ selected: bookingHour === String(hour).padStart(2, '0') }}
-              onPress={() => setBookingHour(String(hour).padStart(2, '0'))} style={{ backgroundColor: bookingHour === String(hour).padStart(2, '0') ? c.tintFill : c.field, borderRadius: 16, paddingHorizontal: 12, paddingVertical: 8 }}>
-              <Text style={[t.footnote, { color: bookingHour === String(hour).padStart(2, '0') ? '#fff' : c.label }]}>{String(hour).padStart(2, '0')}:00</Text>
-            </Pressable>)}
-          {!bookingHours.length ? <Text style={[t.footnote, { color: c.secondary }]}>Chi nhánh đóng cửa hoặc ngày chưa hợp lệ.</Text> : null}
-        </View>
-        <Button label="Xác nhận đặt lịch" busy={busy} onPress={() => void createBooking()} />
       </Sheet> : null}
     </Screen>
   );

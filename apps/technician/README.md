@@ -24,7 +24,7 @@ EXPO_PUBLIC_API_URL=http://<IP máy dev>:8080 npx expo start --ios
 - Máy thật không gọi được `localhost` của máy dev; dùng IP LAN của máy dev hoặc URL server.
 - iOS khách hàng: **Sign in with Apple** (`POST /auth/apple`); bundle ID phải khớp `APPLE_BUNDLE_ID` phía backend.
 - Nhân viên gara: email và mã đăng nhập một lần do quản trị viên cấp (`POST /auth/code`).
-- Đăng nhập/đổi vai trò demo chỉ hiện khi `/health` trả `devLogin: true` (backend `ALLOW_DEV_LOGIN=true`). Không bật trên production; không có lựa chọn vai trò ở môi trường production.
+- Tài khoản demo 5 role chỉ hiện khi `/health` trả `devLogin: true` (backend `ALLOW_DEV_LOGIN=true`); tài khoản được tạo ở lần chọn đầu. Không bật trên production.
 - Android khách hàng chưa có phương thức đăng nhập production; hiện đăng nhập được bằng chế độ demo khi backend bật dev login. Không dùng mã demo thay cho xác thực thật.
 - `EXPO_PUBLIC_DEV_EMAIL` / `EXPO_PUBLIC_DEV_CODE` chỉ điền sẵn form nhân viên khi phát triển. Đừng đặt mã thật trong tệp được commit.
 
@@ -48,9 +48,9 @@ EXPO_PUBLIC_API_URL=http://<IP máy dev>:8080 npx expo start --ios
 
 | Vai trò | Chức năng hiện có trong app |
 |---|---|
-| Khách hàng | Quản lý xe, gửi cứu hộ, theo dõi trạng thái/báo giá, nghiệm thu/đánh giá, đặt lịch dịch vụ |
+| Khách hàng | Quản lý xe, gửi cứu hộ, theo dõi trạng thái/báo giá, nghiệm thu/đánh giá |
 | Kỹ thuật viên | Nhận ca, chẩn đoán, báo giá, ghi phụ tùng/thanh toán, chia sẻ vị trí và gửi SOS |
-| Điều phối | Hàng đợi và sơ đồ vị trí, giao/đổi kỹ thuật viên, xử lý SOS, lịch hẹn, hồ sơ xe, đội xe và quyết định cứu hộ thay khách |
+| Điều phối | Hàng đợi và sơ đồ vị trí, giao/đổi kỹ thuật viên, xử lý SOS, hồ sơ xe, đội xe và quyết định cứu hộ thay khách |
 | Kho | Tồn kho theo chi nhánh/xe, cảnh báo sắp hết, nhập/chuyển/xuất hủy, tạo phụ tùng và sổ giao dịch |
 | Quản trị | Toàn bộ workspace điều phối/kho, tổng quan, tài khoản/mã đăng nhập, thu hồi quyền, nhật ký kiểm toán và đối soát khoản thu |
 
@@ -73,7 +73,8 @@ Kỹ thuật viên chỉ thấy ca được giao. App còn có vào/ra ca, xem t
 
 - Đây chưa phải bản production hoàn chỉnh: Android chưa có đăng nhập khách production; một số luồng khách hàng từ SwiftUI cũ như iVehicle AI, OCR và hồ sơ xe nâng cao chưa được port hết.
 - Sign in with Apple cần capability Apple và bundle ID `com.ivehicle.customer`; chỉ xác minh được khi build native và cấu hình đúng backend.
-- App hiện làm mới workspace gara định kỳ mỗi 15 giây; chưa kết nối SSE trực tiếp. Thông báo Web Push hiện chỉ dành cho console web; app Expo chưa đăng ký APNs để nhận push khi chạy nền.
+- App iOS đăng ký APNs token sau khi cấp quyền và nhận cảnh báo native cả khi đang mở; máy chủ cần `APNS_KEY_FILE`, `APNS_KEY_ID`, `APNS_TEAM_ID`. Android chưa có FCM credentials nên cảnh báo vẫn làm mới khi app đang mở.
+- Workspace gara làm mới dữ liệu định kỳ mỗi 15 giây; chưa kết nối SSE trực tiếp. Web Push trên console cần cấu hình VAPID riêng.
 - Chưa có nhắn tin khách–kỹ thuật viên.
 - Thanh toán chỉ ghi nhận tiền mặt/chuyển khoản tại chỗ, chưa tích hợp cổng thanh toán.
 - Cần build native và kiểm tra quyền GPS/camera, APNs, VoiceOver, Dynamic Type, Dark Mode, mạng yếu và luồng đăng xuất trên thiết bị thật.

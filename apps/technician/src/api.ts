@@ -47,6 +47,9 @@ export const api = {
   // Chỉ dùng để đổi vai trò tài khoản demo; backend trả 404 khi ALLOW_DEV_LOGIN tắt.
   devLogin: (email: string, role: Role) => request<{ token: string; user: User }>('POST', '/auth/dev', { email: email.trim().toLowerCase(), role }),
   me: () => request<User>('GET', '/me'),
+  registerPushDevice: (token: string, environment: 'sandbox' | 'production') =>
+    request<void>('POST', '/me/devices', { token, environment }),
+  unregisterPushDevice: (token: string) => request<void>('DELETE', `/me/devices/${encodeURIComponent(token)}`),
   setPhone: (phone: string) => request<User>('PATCH', '/me', { phone }),
   vehicles: () => request<Vehicle[]>('GET', '/vehicles'),
   createVehicle: (vehicle: Omit<Vehicle, 'id' | 'vin' | 'carSegment' | 'isPrimary' | 'serviceClass'> & { vin?: string; carSegment?: Vehicle['carSegment'] }) =>

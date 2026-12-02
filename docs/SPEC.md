@@ -134,14 +134,14 @@ Kho tập trung vật tư cứu hộ; tên vật tư được tự phân nhóm, 
 | Hàng đợi, bản đồ, chi tiết việc | staff | Giao việc, đổi người, duyệt báo giá, quyết thay khách (có ghi audit), hủy | [Có] |
 | SOS | staff | Xem và đóng SOS | [Có] |
 | Đội xe cứu hộ | staff | Thêm xe, gán kỹ thuật viên | [Có] |
-| Lịch hẹn, Khách & xe | staff | Xác nhận, hoàn tất hoặc hủy lịch; tìm xe theo biển số | [Có] |
+| Khách & xe | staff | Tìm xe theo biển số, xem hồ sơ và báo giá cứu hộ | [Có] |
 | Tồn kho, cần bổ sung, sổ kho | warehouse | Nhập, xuất hủy, chuyển kho giữa chi nhánh và xe cứu hộ (sổ chỉ thêm dòng) | [Có] |
 | Tài khoản, nhật ký | admin | Cấp mã, đổi hoặc thu hồi quyền, xem audit | [Có] |
 | Đối soát thu tiền | admin | Xác nhận khoản kỹ thuật viên đã thu | [Có] |
 | Báo cáo | admin | Số ca theo ngày/tuần/tháng, doanh thu đã đối soát, thời gian tới nơi trung bình, điểm đánh giá trung bình, top phụ tùng | [Thiếu] |
 | Đọc tin nhắn ca | staff | Xem hội thoại khách ↔ kỹ thuật viên | [Thiếu, đi cùng A6] |
 
-Workspace Expo đã port các tab theo role cho hàng đợi/sơ đồ vị trí, lịch hẹn, hồ sơ xe/báo giá/bảo dưỡng, đội xe/ca trực/SOS, tồn kho/chuyển/xuất hủy/sổ kho và tổng quan/tài khoản/audit/đối soát. Dữ liệu workspace gara tự làm mới mỗi 15 giây; SSE và APNs native chưa nối vào Expo. Web Push hiện vẫn chỉ có trên console web.
+Workspace Expo đã port các tab theo role cho hàng đợi/sơ đồ vị trí, hồ sơ xe/báo giá cứu hộ, đội xe/ca trực/SOS, tồn kho/chuyển/xuất hủy/sổ kho và tổng quan/tài khoản/audit/đối soát. Đặt lịch hẹn và lịch bảo dưỡng định kỳ không thuộc phạm vi app Expo hiện tại; API/backend cũ vẫn được giữ để tương thích dữ liệu. Dữ liệu workspace gara tự làm mới mỗi 15 giây; SSE và APNs native chưa nối vào Expo. Web Push hiện vẫn chỉ có trên console web.
 
 - [Bỏ] Nhập khẩn liên tiệm: các chi nhánh thuộc cùng một gara, nên đã có chuyển kho nội bộ.
 - [Bỏ] Ví thợ và phí nền tảng 25%: kỹ thuật viên là nhân viên gara, không chia doanh thu qua app.
