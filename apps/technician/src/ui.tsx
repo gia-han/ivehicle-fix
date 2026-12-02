@@ -16,11 +16,11 @@ export const haptic = {
   select: () => { void Haptics.selectionAsync().catch(() => {}); },
 };
 
-export function Screen({ children, scroll = true, bottom = 0, refreshControl }: {
-  children: React.ReactNode; scroll?: boolean; bottom?: number; refreshControl?: React.ReactElement<object>;
+export function Screen({ children, scroll = true, bottom = 0, maxWidth = 1120, refreshControl }: {
+  children: React.ReactNode; scroll?: boolean; bottom?: number; maxWidth?: number; refreshControl?: React.ReactElement<object>;
 }) {
   const inset = useSafeAreaInsets();
-  const pad = { paddingTop: inset.top + 8, paddingHorizontal: 16, paddingBottom: bottom + 24 };
+  const pad = [s.screenContent, { paddingTop: inset.top + 8, paddingBottom: bottom + 24, maxWidth }];
   return scroll ? (
     <ScrollView style={s.fill} contentContainerStyle={pad} contentInsetAdjustmentBehavior="never" refreshControl={refreshControl} keyboardShouldPersistTaps="handled">
       {children}
@@ -57,13 +57,14 @@ export function Button({ label, onPress, tone = 'primary', busy, disabled, style
   label: string; onPress: () => void; tone?: Tone; busy?: boolean; disabled?: boolean; style?: ViewStyle;
 }) {
   const filled = tone === 'primary';
-  const fg = filled ? '#ffffff' : tone === 'destructive' ? c.red : c.tint;
+  const unavailable = !!disabled && !busy;
+  const fg = unavailable ? c.secondary : filled ? '#ffffff' : tone === 'destructive' ? c.red : c.tint;
   return (
     <Pressable
       accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled: !!disabled, busy: !!busy }}
       disabled={busy || disabled}
       onPress={() => { haptic.select(); onPress(); }}
-      style={({ pressed }) => [s.btn, { backgroundColor: filled ? c.tintFill : c.field, opacity: disabled ? 0.4 : pressed ? 0.7 : 1 }, style]}
+      style={({ pressed }) => [s.btn, { backgroundColor: unavailable ? c.field : filled ? c.tintFill : c.field, opacity: pressed ? 0.7 : 1 }, style]}
     >
       {busy ? <ActivityIndicator color={fg as string} /> : <Text maxFontSizeMultiplier={1.4} style={[t.headline, { color: fg, textAlign: 'center' }]}>{label}</Text>}
     </Pressable>
@@ -188,7 +189,7 @@ export function Sheet({ title, onClose, children }: { title: string; onClose: ()
           <Text accessibilityRole="header" style={[t.headline, { color: c.label }]}>{title}</Text>
           <View style={s.sheetCancel} />
         </View>
-        <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 48 }} keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive">
+        <ScrollView contentContainerStyle={s.sheetContent} keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive">
           {children}
         </ScrollView>
       </KeyboardAvoidingView>
@@ -208,6 +209,8 @@ export function ActionBar({ children, onHeight }: { children: React.ReactNode; o
 
 export const s = StyleSheet.create({
   fill: { flex: 1, backgroundColor: c.bg },
+  screenContent: { alignSelf: 'center', width: '100%', boxSizing: 'border-box', paddingHorizontal: 16 },
+  sheetContent: { alignSelf: 'center', width: '100%', maxWidth: 880, boxSizing: 'border-box', padding: 16, paddingBottom: 48 },
   nav: { minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginHorizontal: -4 },
   navBtn: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 4, flexShrink: 1 },
   btn: { minHeight: 50, borderRadius: radius.button, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 16, paddingVertical: 10 },

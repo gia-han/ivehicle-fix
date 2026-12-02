@@ -1,7 +1,7 @@
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { useCallback, useEffect, useState } from 'react';
-import { Text, View } from 'react-native';
+import { Platform, Text, View } from 'react-native';
 import { api, setOnUnauthorized, setToken } from './src/api';
 import { Jobs } from './src/screens/Jobs';
 import { JobDetailScreen } from './src/screens/JobDetail';
@@ -41,6 +41,20 @@ export default function App() {
       setReady(true);
     })();
   }, [logout]);
+
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof document === 'undefined') return;
+    const style = document.createElement('style');
+    style.dataset.ivehicleLayout = 'true';
+    style.textContent = `
+      *, *::before, *::after { box-sizing: border-box; scrollbar-width: none; -ms-overflow-style: none; }
+      *::-webkit-scrollbar { display: none; width: 0; height: 0; }
+      html, body, #root { width: 100%; min-height: 100%; margin: 0; }
+      body { overflow-x: hidden; }
+    `;
+    document.head.appendChild(style);
+    return () => style.remove();
+  }, []);
 
   const problem = configProblem();
   if (problem) {

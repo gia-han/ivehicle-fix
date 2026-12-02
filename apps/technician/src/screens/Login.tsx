@@ -87,7 +87,7 @@ export function Login({ onLogin }: { onLogin: (token: string, u: User) => void }
 
   return (
     <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
-      <Screen>
+      <Screen maxWidth={560}>
         <View style={{ paddingTop: 72, paddingBottom: 32 }}>
           <Text accessibilityRole="header" style={[t.largeTitle, { color: c.label }]}>iVehicle</Text>
           <Text style={[t.body, { color: c.secondary, marginTop: 4 }]}>Một ứng dụng cho khách hàng và đội ngũ gara</Text>

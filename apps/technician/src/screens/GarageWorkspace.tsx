@@ -255,6 +255,8 @@ function BranchHoursEditor({ branch, busy, error, onClose, onSave }: {
 }
 
 export function GarageWorkspace({ user, onSettings }: Props) {
+  const { width: screenWidth } = useWindowDimensions();
+  const compactPermissions = screenWidth < 640;
   const [tab, setTab] = useState<Tab>(user.role === 'warehouse' ? 'stock' : user.role === 'admin' ? 'overview' : 'dispatch');
   const [data, setData] = useState<GarageData>(emptyData);
   const [loading, setLoading] = useState(true);
@@ -861,9 +863,18 @@ export function GarageWorkspace({ user, onSettings }: Props) {
           </View>) : <Row label="Chưa có thao tác nào được ghi." />}
         </Section>
         <Section title="Quyền theo vai trò" footer="Máy chủ kiểm tra quyền ở từng API; bảng này chỉ tóm tắt quyền hiện hành.">
-          {permissions.map(([what, staff, warehouse, technician, admin]) => <View key={what}>
-            <Row label={what} />
-            <Row label="Điều phối · Kho · KTV · Quản trị" value={`${staff} · ${warehouse} · ${technician} · ${admin}`} />
+          {permissions.map(([what, staff, warehouse, technician, admin]) => <View key={what} style={{ gap: 10, paddingHorizontal: 14, paddingVertical: 12 }}>
+            <Text style={[t.headline, { color: c.label, flexShrink: 1 }]}>{what}</Text>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 12, rowGap: 10 }}>
+              {([
+                ['Điều phối', staff], ['Kho', warehouse], ['KTV', technician], ['Quản trị', admin],
+              ] as const).map(([role, access]) => (
+                <View key={role} style={{ flexBasis: compactPermissions ? '47%' : '23%', flexGrow: 1, minWidth: compactPermissions ? 120 : 112, gap: 2 }}>
+                  <Text style={[t.footnote, { color: c.secondary }]}>{role}</Text>
+                  <Text style={[t.subhead, { color: access === 'Có' ? c.green : access === 'Không' ? c.label : c.tint, fontWeight: '600', flexShrink: 1 }]}>{access}</Text>
+                </View>
+              ))}
+            </View>
           </View>)}
         </Section>
       </> : null}
