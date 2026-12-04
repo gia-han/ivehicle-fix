@@ -311,6 +311,27 @@ export function GarageWorkspace({ user, onSettings }: Props) {
     return () => { active = false; clearInterval(timer); };
   }, [user.role, reloadKey, searchTerm]);
 
+  const assignJobId = sheet?.kind === 'assign' ? sheet.job.id : null;
+  useEffect(() => {
+    if (!assignJobId) return;
+    let active = true;
+    let fetching = false;
+    const syncCandidates = async () => {
+      if (!active || fetching) return;
+      fetching = true;
+      try {
+        const next = await api.jobCandidates(assignJobId);
+        if (active) { setCandidates(next); setError(null); }
+      } catch (e) {
+        if (active) setError(errorMessage(e, 'Không tải được kỹ thuật viên đang trực'));
+      } finally {
+        fetching = false;
+      }
+    };
+    const timer = setInterval(() => { void syncCandidates(); }, 15000);
+    return () => { active = false; clearInterval(timer); };
+  }, [assignJobId]);
+
   async function runAction<T>(action: () => Promise<T>, reload = true): Promise<T | undefined> {
     if (busy) return undefined;
     setBusy(true); setError(null);
